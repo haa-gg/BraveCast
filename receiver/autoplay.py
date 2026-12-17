@@ -42,6 +42,17 @@ PROBE_JS = """JSON.stringify((function(){
     }
   } catch (e) {}
   var v = document.querySelector('video');
+  try {
+    var adPlayer = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+    if (adPlayer && (adPlayer.classList.contains('ad-showing') || adPlayer.classList.contains('ad-interrupting'))) {
+      var skipBtn = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, [class*="skip-button"]');
+      if (skipBtn && typeof skipBtn.click === 'function') skipBtn.click();
+      if (v && isFinite(v.duration) && v.duration > 0) {
+        v.muted = true;
+        v.currentTime = v.duration;
+      }
+    }
+  } catch (e) {}
   var txt = document.body ? (document.body.innerText || '') : '';
   var vid = null;
   var title = '';

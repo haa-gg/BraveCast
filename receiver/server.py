@@ -485,8 +485,7 @@ def launch_brave_kiosk(url, is_youtube=True, kiosk=True, wake=True):
         try:
             # 1. Terminate any previous Kiosk instance (and wait for helpers to die) so flags apply fresh
             ps.kill_kiosk(KIOSK_DIR)
-            if not is_youtube:
-                ensure_widevine_opted_in(KIOSK_DIR)
+            ensure_widevine_opted_in(KIOSK_DIR)
 
             brave_bin = ps.ensure_browser()
             chosen_cdp = find_free_port(CDP_PORT, host="127.0.0.1")
