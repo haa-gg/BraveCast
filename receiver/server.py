@@ -64,11 +64,20 @@ API_PIN = os.environ.get("BRAVECAST_PIN", "").strip()
 _TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 
 
-def is_allowed_origin(origin):
-    """Allow browser extensions, loopback, .local, and private/Tailscale LAN origins; block public websites."""
+_DIAL_YOUTUBE_ORIGINS = frozenset({
+    "https://www.youtube.com",
+    "https://m.youtube.com",
+    "https://music.youtube.com",
+})
+
+
+def is_allowed_origin(origin, path=""):
+    """Allow browser extensions, loopback, .local, and private/Tailscale LAN origins; allow YouTube DIAL origins on /apps/YouTube."""
     if not origin:
         return True
-    low = origin.strip().lower()
+    low = origin.strip().lower().rstrip("/")
+    if path.startswith("/apps/YouTube") and low in _DIAL_YOUTUBE_ORIGINS:
+        return True
     if low.startswith(("chrome-extension://", "moz-extension://", "safari-web-extension://")):
         return True
     try:
@@ -975,7 +984,8 @@ class BraveCastHandler(BaseHTTPRequestHandler):
 
     def send_cors_headers(self):
         origin = self.headers.get("Origin", "").strip()
-        if origin and is_allowed_origin(origin):
+        path = urlparse(self.path).path
+        if origin and is_allowed_origin(origin, path):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
@@ -983,7 +993,9 @@ class BraveCastHandler(BaseHTTPRequestHandler):
 
     def _reject_disallowed_origin(self):
         origin = self.headers.get("Origin", "").strip()
-        if origin and not is_allowed_origin(origin):
+        path = urlparse(self.path).path
+        if origin and not is_allowed_origin(origin, path):
+            self.close_connection = True
             self.send_json({"error": "Origin not allowed"}, 403)
             return True
         return False
@@ -1000,6 +1012,7 @@ class BraveCastHandler(BaseHTTPRequestHandler):
             provided = (parse_qs(parsed_query).get("pin") or [""])[0].strip()
         if provided and hmac.compare_digest(provided, API_PIN):
             return True
+        self.close_connection = True
         self.send_json({"error": "Unauthorized: invalid or missing PIN", "pinRequired": True}, 401)
         return False
 
