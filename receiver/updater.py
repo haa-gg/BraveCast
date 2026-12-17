@@ -26,7 +26,7 @@ BRANCH = os.environ.get("BRAVECAST_BRANCH", "main")
 
 # Files inside `receiver/` that are safe to update over-the-air
 UPDATABLE_EXTENSIONS = (".py", ".html", ".js", ".css", ".sh", ".ps1")
-SKIP_FILES = {"com.glen.bravecast.plist", "com.glen.librespot.plist"}
+SKIP_FILES = {"com.bravecast.receiver.plist", "com.bravecast.librespot.plist", "com.glen.bravecast.plist", "com.glen.librespot.plist"}
 
 
 def _git_head_sha():

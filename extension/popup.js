@@ -1,12 +1,9 @@
-// Stream Caster 2.0 Popup Controller
+// Stream Caster Popup Controller
 
-const DEFAULT_HOST = "http://192.168.1.19:8099";
-const FALLBACK_HOSTS = [
-  "http://192.168.1.19:8099",
-  "http://100.111.144.16:8099",
-  "http://localhost:8099"
-];
+const DEFAULT_HOST = "http://localhost:8099";
+const PORT_FALLBACKS = [8099, 8100, 8101, 8102, 8103, 8104, 8105];
 let targetHost = DEFAULT_HOST;
+let receiverPin = "";
 
 const deviceDot = document.getElementById('device-dot');
 const deviceNameLabel = document.getElementById('device-name-label');
@@ -30,9 +27,10 @@ const mBtnBack = document.getElementById('m-btn-back');
 const mBtnFwd = document.getElementById('m-btn-fwd');
 const mBtnStop = document.getElementById('m-btn-stop');
 
-// Load stored target host
-chrome.storage.local.get({ targetHost: DEFAULT_HOST }, (res) => {
+// Load stored target host & optional PIN
+chrome.storage.local.get({ targetHost: DEFAULT_HOST, receiverPin: "" }, (res) => {
   targetHost = res.targetHost || DEFAULT_HOST;
+  receiverPin = res.receiverPin || "";
   targetHostInput.value = targetHost;
   checkDeviceStatus();
 });
@@ -69,19 +67,38 @@ async function pingCandidate(host, timeoutMs = 1800) {
   }
 }
 
-// Check device status (auto-falls back across LAN, Tailscale, and localhost)
+function expandHostCandidates(rawHost) {
+  const clean = (rawHost || DEFAULT_HOST).replace(/\/+$/, '');
+  const list = [clean];
+  try {
+    const u = new URL(clean);
+    const basePort = parseInt(u.port || '8099', 10);
+    for (const p of PORT_FALLBACKS) {
+      if (p !== basePort) {
+        list.push(`${u.protocol}//${u.hostname}:${p}`);
+      }
+    }
+    if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') {
+      for (const p of PORT_FALLBACKS) {
+        list.push(`http://localhost:${p}`);
+      }
+    }
+  } catch (_) {}
+  return Array.from(new Set(list));
+}
+
+// Check device status (probes configured host and dynamic fallback ports)
 async function checkDeviceStatus() {
   deviceDot.className = "dot";
   deviceStatusText.textContent = "Checking connection...";
 
   try {
-    const primary = targetHost.replace(/\/+$/, '');
+    const candidates = expandHostCandidates(targetHost);
     let found = null;
     try {
-      found = await pingCandidate(primary, 1600);
+      found = await pingCandidate(candidates[0], 1400);
     } catch (_) {
-      const others = FALLBACK_HOSTS.filter(h => h !== primary);
-      found = await Promise.any(others.map(h => pingCandidate(h, 2000)));
+      found = await Promise.any(candidates.slice(1).map(h => pingCandidate(h, 1800)));
     }
     targetHost = found.host;
     targetHostInput.value = targetHost;
@@ -125,15 +142,35 @@ function pollPlaybackStatus() {
     });
 }
 
+async function apiPost(path, payload) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (receiverPin) headers['X-BraveCast-Pin'] = receiverPin;
+  let res = await fetch(`${targetHost}${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload)
+  });
+  if (res.status === 401) {
+    const entered = prompt("Enter BraveCast Receiver PIN:");
+    if (entered !== null && entered.trim()) {
+      receiverPin = entered.trim();
+      chrome.storage.local.set({ receiverPin });
+      headers['X-BraveCast-Pin'] = receiverPin;
+      res = await fetch(`${targetHost}${path}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      });
+    }
+  }
+  return res.json();
+}
+
 // Mini remote controls
 function sendControl(action, value = null) {
-  fetch(`${targetHost}/api/control`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: action, value: value })
-  })
-  .then(() => pollPlaybackStatus())
-  .catch(err => console.error(err));
+  apiPost('/api/control', { action: action, value: value })
+    .then(() => pollPlaybackStatus())
+    .catch(err => console.error(err));
 }
 
 mBtnPlayPause.addEventListener('click', () => sendControl('toggle'));
@@ -155,13 +192,9 @@ function castUrl(url, title, btnElement, mode = 'now', defaultLabel = "🚀 Cast
     addedBy: "Extension"
   }, extra);
 
-  fetch(`${targetHost}/api/cast`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  })
-  .then(r => r.json())
-  .then(() => {
+  apiPost('/api/cast', payload)
+  .then(res => {
+    if (res && res.error) throw new Error(res.error);
     if (btnElement) {
       btnElement.textContent = "✅ Playing!";
       setTimeout(() => {
@@ -256,7 +289,7 @@ function renderStreams() {
   });
 }
 
-let castTabLabel = '🌐 Cast Current Web Page to TV';
+let castTabLabel = '📺 Cast Current Video Tab to TV';
 
 chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   const tab = tabs && tabs[0];
@@ -264,9 +297,6 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   if (/(?:^|\/\/|[^a-z0-9])(amazon\.[a-z.]+|primevideo\.com)\//i.test(u)) {
     activeTabIsDrm = true;
     castTabLabel = '📦 Cast Prime Video Page to TV';
-    castTabBtn.querySelector('span').textContent = castTabLabel;
-  } else if (u.includes('movy.sx')) {
-    castTabLabel = '🎬 Cast Movy.sx Page to TV';
     castTabBtn.querySelector('span').textContent = castTabLabel;
   }
   renderStreams();

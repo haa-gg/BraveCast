@@ -110,17 +110,12 @@ WEB_CINEMA_JS = """JSON.stringify((function(){
   } catch (e) {}
 
   var host = (location.hostname || '').toLowerCase();
-  var isMovy = host === 'movy.sx' || host.endsWith('.movy.sx');
   var isAmazon = /(?:^|\\.)amazon\\.[a-z.]+$/i.test(host) || /(?:^|\\.)primevideo\\.com$/i.test(host);
-  var isManagedApp = isMovy || isAmazon;
-  var movyShell = isMovy ? document.getElementById('vp-shell') : null;
+  var isManagedApp = isAmazon;
   var amazonPlayer = isAmazon ? document.getElementById('dv-web-player') : null;
 
   function pickVideo(root) {
     if (!root) return null;
-    if (isMovy) {
-      return movyShell ? movyShell.querySelector('video') : null;
-    }
     if (isAmazon) {
       return amazonPlayer ? amazonPlayer.querySelector('video') : null;
     }
@@ -170,12 +165,6 @@ WEB_CINEMA_JS = """JSON.stringify((function(){
         document.documentElement.style.setProperty('overflow', 'hidden', 'important');
         if (document.body) document.body.style.setProperty('overflow', 'hidden', 'important');
       }
-    } else if (isMovy && movyShell && !movyShell.dataset.bcMax) {
-      // Keep #vp-shell full-viewport so Movy's subtitle overlay and controls remain above <video>
-      movyShell.dataset.bcMax = '1';
-      movyShell.style.setProperty('z-index', '2147483647', 'important');
-      document.documentElement.style.setProperty('overflow', 'hidden', 'important');
-      if (document.body) document.body.style.setProperty('overflow', 'hidden', 'important');
     } else if (isAmazon && amazonPlayer && !amazonPlayer.dataset.bcMax) {
       // Keep #dv-web-player above Amazon page chrome while preserving ATVWebPlayerSDK overlays/subtitles
       amazonPlayer.dataset.bcMax = '1';
@@ -204,14 +193,6 @@ WEB_CINEMA_JS = """JSON.stringify((function(){
       if (playBtn && !playBtn.dataset.bcClicked) {
         playBtn.dataset.bcClicked = '1';
         playBtn.click();
-      }
-    } catch (e) {}
-  } else if (isMovy && movyShell && (!v || (v.paused && (v.currentTime || 0) < 0.5))) {
-    try {
-      var movyPlay = movyShell.querySelector('#ButtonPlay');
-      if (movyPlay && !movyPlay.dataset.bcClicked) {
-        movyPlay.dataset.bcClicked = '1';
-        movyPlay.click();
       }
     } catch (e) {}
   } else if (isAmazon && amazonPlayer && v && v.paused && (v.currentTime || 0) < 0.5) {
@@ -610,7 +591,7 @@ class YouTubeAutopilot(threading.Thread):
                                               "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk})
             time.sleep(0.08)
 
-    _PICK_VIDEO_JS = "(document.querySelector('#dv-web-player video') || document.querySelector('#vp-shell video') || document.querySelector('video'))"
+    _PICK_VIDEO_JS = "(document.querySelector('#dv-web-player video') || document.querySelector('video'))"
 
     def _run_queued_controls(self, c):
         pv = self._PICK_VIDEO_JS
@@ -638,17 +619,17 @@ class YouTubeAutopilot(threading.Thread):
                 elif action == "fullscreen":
                     c.evaluate(
                         "(function(){"
-                        " var btn = document.querySelector('#ButtonFullscreen, #atvwebplayersdk-fullscreen-toggle-button');"
+                        " var btn = document.querySelector('#atvwebplayersdk-fullscreen-toggle-button');"
                         " if (btn) { btn.click(); return; }"
                         " if (document.fullscreenElement) { document.exitFullscreen().catch(function(){}); return; }"
-                        " var target = document.querySelector('#dv-web-player, #vp-shell') || document.querySelector('video') || document.documentElement;"
+                        " var target = document.querySelector('#dv-web-player') || document.querySelector('video') || document.documentElement;"
                         " if (target && target.requestFullscreen) target.requestFullscreen().catch(function(){});"
                         "})()"
                     )
                 elif action == "next":
                     c.evaluate(
                         "(function(){"
-                        " var nxt = document.querySelector('#vp-shell a[href*=\"/tv/\"][href*=\"play=true\"], #atvwebplayersdk-next-episode-button');"
+                        " var nxt = document.querySelector('#atvwebplayersdk-next-episode-button');"
                         " if (nxt) nxt.click();"
                         "})()"
                     )

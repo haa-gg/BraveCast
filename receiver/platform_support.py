@@ -555,11 +555,102 @@ def _get_mac_frameworks():
     return _MAC_FRAMEWORKS
 
 
+def _get_windows_audio_output_info():
+    """Inspect default Windows audio output via winmm WAVEOUTCAPSW (zero-subprocess)."""
+    try:
+        import ctypes
+
+        class WAVEOUTCAPSW(ctypes.Structure):
+            _fields_ = [
+                ("wMid", ctypes.c_uint16),
+                ("wPid", ctypes.c_uint16),
+                ("vDriverVersion", ctypes.c_uint32),
+                ("szPname", ctypes.c_wchar * 32),
+                ("dwFormats", ctypes.c_uint32),
+                ("wChannels", ctypes.c_uint16),
+                ("wReserved1", ctypes.c_uint16),
+                ("dwSupport", ctypes.c_uint32),
+            ]
+
+        winmm = ctypes.windll.winmm
+        num_devs = int(winmm.waveOutGetNumDevs())
+        if num_devs <= 0:
+            return {"supported": False}
+
+        caps = WAVEOUTCAPSW()
+        # WAVE_MAPPER (0xFFFFFFFF) resolves the current default output device
+        if winmm.waveOutGetDevCapsW(ctypes.c_uint32(0xFFFFFFFF), ctypes.byref(caps), ctypes.sizeof(caps)) != 0:
+            if winmm.waveOutGetDevCapsW(0, ctypes.byref(caps), ctypes.sizeof(caps)) != 0:
+                return {"supported": False}
+
+        name = (caps.szPname or "").strip()
+        low = name.lower()
+        is_hdmi = any(k in low for k in ("hdmi", "display", "nvidia", "amd high", "tv"))
+        is_headphones = any(k in low for k in ("headphone", "headset", "earphone", "bluetooth", "airpods"))
+        is_builtin_speaker = (not is_hdmi and not is_headphones and any(k in low for k in ("speaker", "realtek", "internal", "audio")))
+
+        has_external = is_hdmi
+        if not has_external and num_devs > 1:
+            for idx in range(min(num_devs, 8)):
+                c2 = WAVEOUTCAPSW()
+                if winmm.waveOutGetDevCapsW(idx, ctypes.byref(c2), ctypes.sizeof(c2)) == 0:
+                    n2 = (c2.szPname or "").lower()
+                    if any(k in n2 for k in ("hdmi", "display", "tv")):
+                        has_external = True
+                        break
+
+        return {
+            "supported": True,
+            "name": name,
+            "transport": "hdmi" if is_hdmi else "bltn",
+            "isBuiltinSpeaker": is_builtin_speaker,
+            "hasExternalAudio": has_external,
+        }
+    except Exception:
+        return {"supported": False}
+
+
+def _get_linux_audio_output_info():
+    """Inspect default Linux audio sink via pactl (PulseAudio / PipeWire)."""
+    pactl = shutil.which("pactl")
+    if not pactl:
+        return {"supported": False}
+    try:
+        sink = (_run([pactl, "get-default-sink"], capture_output=True, text=True, timeout=2).stdout or "").strip()
+        if not sink:
+            return {"supported": False}
+        sinks_out = (_run([pactl, "list", "sinks"], capture_output=True, text=True, timeout=2).stdout or "")
+        block = ""
+        for chunk in sinks_out.split("Sink #"):
+            if f"Name: {sink}" in chunk:
+                block = chunk
+                break
+        combined = (sink + "\n" + block).lower()
+        is_hdmi = any(k in combined for k in ("hdmi", "displayport", "iec958"))
+        is_headphones = any(k in combined for k in ("headphone", "headset", "bluez", "bluetooth"))
+        is_builtin_speaker = (not is_hdmi and not is_headphones and any(k in combined for k in ("speaker", "analog-output", "built-in", "internal")))
+        has_external = ("hdmi" in sinks_out.lower()) or ("displayport" in sinks_out.lower())
+        return {
+            "supported": True,
+            "name": sink,
+            "transport": "hdmi" if is_hdmi else "bltn",
+            "isBuiltinSpeaker": is_builtin_speaker,
+            "hasExternalAudio": has_external,
+        }
+    except Exception:
+        return {"supported": False}
+
+
 def get_audio_output_info():
     """
-    Inspect the OS default audio output device (macOS CoreAudio).
-    Detects when macOS falls back to built-in laptop speakers (`bltn` + `ispk`) after TV HDMI disconnects.
+    Inspect the OS default audio output device (macOS CoreAudio, Windows winmm, Linux pactl).
+    Detects when audio falls back to built-in laptop speakers after TV HDMI disconnects.
     """
+    if IS_WINDOWS:
+        return _get_windows_audio_output_info()
+    if IS_LINUX:
+        return _get_linux_audio_output_info()
+
     fw = _get_mac_frameworks()
     if not fw:
         return {"supported": False}
@@ -634,7 +725,41 @@ def get_audio_output_info():
 
 
 def get_display_state():
-    """Inspect online external displays (macOS CoreGraphics) to detect TV disconnect or sleep."""
+    """Inspect online external displays across macOS, Windows, and Linux to detect TV disconnect or sleep."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+            monitors = int(ctypes.windll.user32.GetSystemMetrics(80))  # SM_CMONITORS
+            ext_count = max(0, monitors - 1) if monitors > 1 else 0
+            return {
+                "supported": True,
+                "externalCount": ext_count,
+                "externalAwake": ext_count > 0,
+            }
+        except Exception:
+            return {"supported": False}
+
+    if IS_LINUX:
+        try:
+            import glob
+            ext_count = 0
+            for status_path in glob.glob("/sys/class/drm/card*-*/status"):
+                conn = os.path.basename(os.path.dirname(status_path)).upper()
+                if "HDMI" in conn or "-DP-" in conn:
+                    try:
+                        with open(status_path, "r", encoding="utf-8") as f:
+                            if f.read().strip().lower() == "connected":
+                                ext_count += 1
+                    except OSError:
+                        pass
+            return {
+                "supported": True,
+                "externalCount": ext_count,
+                "externalAwake": ext_count > 0,
+            }
+        except Exception:
+            return {"supported": False}
+
     fw = _get_mac_frameworks()
     if not fw:
         return {"supported": False}
@@ -682,10 +807,11 @@ def stop_spotify_if_active():
     if IS_MAC:
         if not is_spotify_running():
             return False
-        chk = _run(["launchctl", "list", "com.glen.librespot"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if chk.returncode == 0:
-            _run(["pkill", "-TERM", "-x", "librespot"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
+        for label in ("com.bravecast.librespot", "com.glen.librespot"):
+            chk = _run(["launchctl", "list", label], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if chk.returncode == 0:
+                _run(["pkill", "-TERM", "-x", "librespot"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True
     elif IS_LINUX:
         if not is_spotify_running():
             return False

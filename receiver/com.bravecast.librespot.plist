@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.glen.librespot</string>
+    <string>com.bravecast.librespot</string>
     <key>ProgramArguments</key>
     <array>
         <string>/usr/local/bin/librespot</string>
@@ -15,15 +15,15 @@
         <string>--initial-volume</string>
         <string>100</string>
         <string>--onevent</string>
-        <string>/Users/glen/Documents/StreamCaster/server/on_spotify_event.sh</string>
+        <string>receiver/on_spotify_event.sh</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/Users/glen/Library/Logs/librespot.log</string>
+    <string>/tmp/librespot.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/glen/Library/Logs/librespot_err.log</string>
+    <string>/tmp/librespot_err.log</string>
 </dict>
 </plist>

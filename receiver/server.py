@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
-BraveCast Receiver & DIAL Server for Glen's MacBook (2)
+BraveCast Receiver & DIAL Server
 Multi-threaded Python 3 HTTP Server with Dedicated Brave Kiosk Window, DIAL, and Remote Control
 """
 
+import hmac
+import ipaddress
 import os
 import re
 import sys
@@ -45,6 +47,56 @@ FRIENDLY_NAME = os.environ.get("BRAVECAST_NAME") or f"Living Room TV ({ps.defaul
 SMART_TV_UA = "Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/5.0 Native TV /0.0.1 TV Safari/538.1"
 KIOSK_DIR = ps.kiosk_profile_dir()
 CDP_PORT = int(os.environ.get("BRAVECAST_CDP_PORT", 9223))  # localhost-only DevTools port used to steer the kiosk (autoplay)
+API_PIN = os.environ.get("BRAVECAST_PIN", "").strip()
+
+
+_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
+
+
+def is_allowed_origin(origin):
+    """Allow browser extensions, loopback, .local, and private/Tailscale LAN origins; block public websites."""
+    if not origin:
+        return True
+    low = origin.strip().lower()
+    if low.startswith(("chrome-extension://", "moz-extension://", "safari-web-extension://")):
+        return True
+    try:
+        host = (urlparse(low).hostname or "").strip("[]")
+    except Exception:
+        return False
+    if not host:
+        return False
+    if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private or ip.is_loopback or ip.is_link_local or (ip in _TAILSCALE_NET)
+    except ValueError:
+        return False
+
+
+def is_safe_proxy_url(target_url):
+    """Prevent SSRF in /api/proxy by blocking loopback, private, link-local, and metadata IP ranges."""
+    try:
+        parsed = urlparse(target_url)
+        if parsed.scheme not in ("http", "https"):
+            return False
+        host = (parsed.hostname or "").strip("[]")
+        if not host:
+            return False
+        if host.lower() in ("localhost", "localhost.localdomain") or host.lower().endswith(".local"):
+            return False
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+        if not infos:
+            return False
+        for _, _, _, _, sockaddr in infos:
+            ip_str = sockaddr[0].split("%")[0]
+            ip = ipaddress.ip_address(ip_str)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+                return False
+        return True
+    except Exception:
+        return False
 
 def get_local_ip():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -456,86 +508,6 @@ def launch_brave_kiosk(url, is_youtube=True, kiosk=True, wake=True):
             print(f"Error launching Brave Kiosk: {e}")
 
 
-MOVY_WATCH_PATH_RE = re.compile(r"^/(movie/\d+|tv/\d+(?:/\d+/\d+)?)/?$")
-
-
-def normalize_movy_url(url):
-    """Ensure Movy.sx movie/TV watch URLs include ?play=true so Brave Kiosk auto-launches the player."""
-    if not url:
-        return url
-    try:
-        parsed = urlparse(url)
-        host = (parsed.hostname or "").lower()
-        if host != "movy.sx" and not host.endswith(".movy.sx"):
-            return url
-        if not MOVY_WATCH_PATH_RE.match(parsed.path or ""):
-            return url
-        qs = parse_qs(parsed.query, keep_blank_values=True)
-        if "play" not in qs:
-            qs["play"] = ["true"]
-        new_query = urlencode(qs, doseq=True)
-        netloc = "www.movy.sx" if host == "movy.sx" else parsed.netloc
-        scheme = "https" if parsed.scheme in ("http", "https", "") else parsed.scheme
-        return urlunparse((scheme, netloc, parsed.path.rstrip("/"), parsed.params, new_query, ""))
-    except Exception:
-        return url
-
-
-def movy_search(query, limit=8):
-    """Search Movy.sx catalog via its public TMDB proxy (db.wecollege.net)."""
-    if not query or not query.strip():
-        return []
-    url = f"https://db.wecollege.net/3/search/multi?language=en&page=1&query={quote(query.strip())}"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Origin": "https://www.movy.sx",
-            "Referer": "https://www.movy.sx/",
-            "User-Agent": (
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            ),
-            "Accept": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=10) as r:
-        data = json.loads(r.read())
-
-    results = []
-    for item in data.get("results") or []:
-        mtype = item.get("media_type")
-        if mtype not in ("movie", "tv"):
-            continue
-        tmdb_id = item.get("id")
-        if not tmdb_id:
-            continue
-        title = (item.get("title") or item.get("name") or "").strip()
-        if not title:
-            continue
-        date_str = item.get("release_date") or item.get("first_air_date") or ""
-        year = date_str[:4] if len(date_str) >= 4 else ""
-        vote = item.get("vote_average")
-        rating = f"{float(vote):.1f}" if isinstance(vote, (int, float)) and vote > 0 else ""
-        poster = item.get("poster_path")
-        thumb = (
-            f"https://wsrv.nl/?url=https://image.tmdb.org/t/p/w342{poster}&output=webp&q=50"
-            if poster else "https://www.movy.sx/no-poster.png"
-        )
-        results.append({
-            "id": tmdb_id,
-            "mediaType": mtype,
-            "title": title,
-            "year": year,
-            "rating": rating,
-            "thumbnail": thumb,
-            "url": f"https://www.movy.sx/{mtype}/{tmdb_id}?play=true",
-            "source": "webpage",
-        })
-        if len(results) >= limit:
-            break
-    return results
-
-
 AMAZON_HOST_RE = re.compile(r"^(?:[\w-]+\.)?(?:amazon\.[a-z.]+|primevideo\.com)$", re.I)
 AMAZON_DETAIL_PATH_RE = re.compile(r"^(?:/[a-z]{2}(?:-[a-z]{2})?)?(?:/gp/video)?/detail/([A-Z0-9]{10,})(?:/.*)?$", re.I)
 AMAZON_SEARCH_LINK_RE = re.compile(r'href="(/gp/video/detail/([A-Z0-9]{10,})[^"]*)"[^>]*?(?:aria-label="([^"]+)"|title="([^"]+)")?', re.I)
@@ -663,7 +635,7 @@ def build_stream_item(data):
     )
     source = "stream" if (is_direct_stream and explicit_source != "webpage") else "webpage"
     if source == "webpage":
-        url = normalize_amazon_url(normalize_movy_url(url))
+        url = normalize_amazon_url(url)
 
     title = (data.get("title") or "").strip()
     if not title:
@@ -991,11 +963,38 @@ class BraveCastHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def send_cors_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin", "").strip()
+        if origin and is_allowed_origin(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-BraveCast-Pin")
+
+    def _reject_disallowed_origin(self):
+        origin = self.headers.get("Origin", "").strip()
+        if origin and not is_allowed_origin(origin):
+            self.send_json({"error": "Origin not allowed"}, 403)
+            return True
+        return False
+
+    def _check_pin(self, parsed_query=""):
+        if not API_PIN:
+            return True
+        provided = (self.headers.get("X-BraveCast-Pin") or "").strip()
+        if not provided:
+            auth = (self.headers.get("Authorization") or "").strip()
+            if auth.lower().startswith("bearer "):
+                provided = auth[7:].strip()
+        if not provided and parsed_query:
+            provided = (parse_qs(parsed_query).get("pin") or [""])[0].strip()
+        if provided and hmac.compare_digest(provided, API_PIN):
+            return True
+        self.send_json({"error": "Unauthorized: invalid or missing PIN", "pinRequired": True}, 401)
+        return False
 
     def do_OPTIONS(self):
+        if self._reject_disallowed_origin():
+            return
         self.send_response(204)
         self.send_cors_headers()
         self.end_headers()
@@ -1104,6 +1103,8 @@ class BraveCastHandler(BaseHTTPRequestHandler):
                 "name": FRIENDLY_NAME,
                 "version": "2.0",
                 "localIp": LOCAL_IP,
+                "port": PORT,
+                "pinRequired": bool(API_PIN),
                 "dial": "active",
                 "spotify": "active",
                 "receiverUrl": f"http://localhost:{PORT}/receiver"
@@ -1118,6 +1119,7 @@ class BraveCastHandler(BaseHTTPRequestHandler):
             st["codeVersion"] = updater.get_local_version()
             st["localIp"] = LOCAL_IP
             st["port"] = PORT
+            st["pinRequired"] = bool(API_PIN)
             self.send_json(st)
             return
 
@@ -1135,8 +1137,8 @@ class BraveCastHandler(BaseHTTPRequestHandler):
             params = parse_qs(parsed.query)
             target_url = (params.get("url") or [""])[0].strip()
             referer = (params.get("referer") or [""])[0].strip()
-            if not target_url.startswith(("http://", "https://")):
-                self.send_json({"error": "Invalid proxy target URL"}, 400)
+            if not target_url.startswith(("http://", "https://")) or not is_safe_proxy_url(target_url):
+                self.send_json({"error": "Invalid or disallowed proxy target URL"}, 400)
                 return
 
             parsed_target = urlparse(target_url)
@@ -1215,19 +1217,6 @@ class BraveCastHandler(BaseHTTPRequestHandler):
                 self.send_json({"error": str(e), "results": []}, 500)
             return
 
-        if path == "/api/movy/search":
-            params = parse_qs(parsed.query)
-            q = (params.get("q") or [""])[0].strip()
-            if not q:
-                self.send_json({"results": []})
-                return
-            try:
-                results = movy_search(q, limit=8)
-                self.send_json({"results": results})
-            except Exception as e:
-                self.send_json({"error": str(e), "results": []}, 500)
-            return
-
         if path == "/api/amazon/search":
             params = parse_qs(parsed.query)
             q = (params.get("q") or [""])[0].strip()
@@ -1289,8 +1278,13 @@ class BraveCastHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global _last_cast_at, _last_wake_at, _tv_guard_blocked
+        if self._reject_disallowed_origin():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
+        if path.startswith("/api/") and path != "/api/receiver/status":
+            if not self._check_pin(parsed.query):
+                return
 
         if path in ("/apps/YouTube", "/apps/YouTube/"):
             raw_body = self.read_body()
@@ -1361,20 +1355,6 @@ class BraveCastHandler(BaseHTTPRequestHandler):
                     "audioGuard": {"blocked": False, "reason": ""},
                 })
             self.send_json({"success": True, "message": "YouTube TV opened in Brave Kiosk"})
-            return
-
-        if path == "/api/movy":
-            data = self.read_json_body()
-            raw_url = (data.get("url") or "https://www.movy.sx/").strip()
-            url = normalize_movy_url(raw_url) or "https://www.movy.sx/"
-            item = build_stream_item({
-                "url": url,
-                "title": (data.get("title") or "Movy.sx").strip(),
-                "source": "webpage",
-                "addedBy": data.get("addedBy") or "Remote",
-            })
-            play_stream_item(item)
-            self.send_json({"success": True, "message": "Movy.sx opened in Brave Kiosk"})
             return
 
         if path == "/api/amazon":
@@ -1588,7 +1568,7 @@ def _maintenance_loop():
     """
     Background self-maintenance:
       1. Keep SMART_TV_UA and InnerTube client version fresh when idle.
-      2. Check GitHub `main` for OTA code updates and self-apply + restart when idle.
+      2. Check GitHub `main` for updates (notify-only by default; set BRAVECAST_AUTO_UPDATE=1 to auto-apply).
     """
     global SMART_TV_UA
     time.sleep(20)  # Let startup settle before first check
@@ -1597,11 +1577,15 @@ def _maintenance_loop():
         try:
             if not is_anything_playing():
                 SMART_TV_UA = doctor.resolve_smart_tv_ua()
-                if os.environ.get("BRAVECAST_AUTO_UPDATE") != "0":
+                if os.environ.get("BRAVECAST_AUTO_UPDATE") == "1":
                     res = updater.apply_update(force=False)
                     if res.get("updated"):
                         _schedule_restart(1.0)
                         return
+                else:
+                    info = updater.check_for_update()
+                    if info.get("updateAvailable"):
+                        print(f"ℹ️ [ota] Update available on GitHub: {info.get('remote', {}).get('shortSha')} (set BRAVECAST_AUTO_UPDATE=1 or click Update in Web Remote)")
             else:
                 # Playback is active right now; check again in 30 minutes when TV may be idle
                 sleep_sec = 1800

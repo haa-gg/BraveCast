@@ -728,12 +728,11 @@
         <label id="search-box-label">Search or Paste Link</label>
         <div class="source-tabs" id="source-tabs">
           <button class="source-pill active" data-source="youtube">📺 YouTube</button>
-          <button class="source-pill" data-source="movy">🎬 Movy.sx</button>
           <button class="source-pill" data-source="amazon">📦 Prime</button>
         </div>
       </div>
       <div class="input-row">
-        <input type="text" id="stream-url-input" placeholder="Search YouTube or paste any URL..." autocomplete="off">
+        <input type="text" id="stream-url-input" placeholder="Search YouTube or paste a video/stream URL..." autocomplete="off">
       </div>
       <div class="action-btn-row">
         <button class="btn-jam-add" id="search-or-cast-btn">🔍 Search / Cast Link</button>
@@ -754,10 +753,6 @@
         <button class="btn-launch yt" id="yt-btn">
           <span>📺</span>
           <span>YouTube TV</span>
-        </button>
-        <button class="btn-launch movy" id="movy-btn">
-          <span>🎬</span>
-          <span>Movy.sx</span>
         </button>
         <button class="btn-launch amazon" id="amazon-btn">
           <span>📦</span>
@@ -861,7 +856,6 @@
     const searchCloseBtn = document.getElementById('search-close-btn');
     const sourceTabs = document.getElementById('source-tabs');
     const ytBtn = document.getElementById('yt-btn');
-    const movyBtn = document.getElementById('movy-btn');
     const amazonBtn = document.getElementById('amazon-btn');
     const amazonLoginBtn = document.getElementById('amazon-login-btn');
     const loginModeBanner = document.getElementById('login-mode-banner');
@@ -898,8 +892,24 @@
       clientId = 'u_' + Math.random().toString(36).slice(2, 10);
       localStorage.setItem('bravecast_client_id', clientId);
     }
-    let userName = localStorage.getItem('bravecast_user_name') || 'Glen';
+    let userName = localStorage.getItem('bravecast_user_name') || 'Guest';
     userNameLabel.textContent = userName;
+
+    async function apiFetch(url, opts = {}) {
+      const headers = Object.assign({}, opts.headers || {});
+      const pin = localStorage.getItem('bravecast_pin') || '';
+      if (pin) headers['X-BraveCast-Pin'] = pin;
+      let res = await fetch(url, Object.assign({}, opts, { headers }));
+      if (res.status === 401) {
+        const entered = prompt('Enter BraveCast Receiver PIN:');
+        if (entered !== null && entered.trim()) {
+          localStorage.setItem('bravecast_pin', entered.trim());
+          headers['X-BraveCast-Pin'] = entered.trim();
+          res = await fetch(url, Object.assign({}, opts, { headers }));
+        }
+      }
+      return res;
+    }
 
     userPill.addEventListener('click', () => {
       const next = prompt('Enter your display name:', userName);
@@ -941,7 +951,7 @@
     }
 
     function sendControl(action, value = null) {
-      fetch('/api/control', {
+      apiFetch('/api/control', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: action, value: value })
@@ -956,7 +966,7 @@
         clientId: clientId,
         mode: mode
       });
-      fetch('/api/cast', {
+      apiFetch('/api/cast', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -964,6 +974,7 @@
       .then(r => r.json())
       .then(res => {
         if (res.message) showToast(res.message);
+        else if (res.error) showToast(res.error);
         fetchStatus();
       })
       .catch(err => showToast("Cast failed: " + err));
@@ -976,12 +987,10 @@
       if (!pill) return;
       searchSource = pill.dataset.source;
       sourceTabs.querySelectorAll('.source-pill').forEach(p => p.classList.toggle('active', p === pill));
-      if (searchSource === 'movy') {
-        urlInput.placeholder = 'Search Movy.sx movies & shows or paste URL...';
-      } else if (searchSource === 'amazon') {
+      if (searchSource === 'amazon') {
         urlInput.placeholder = 'Search Prime Video or paste amazon.com/gp/video URL...';
       } else {
-        urlInput.placeholder = 'Search YouTube or paste any URL...';
+        urlInput.placeholder = 'Search YouTube or paste a video/stream URL...';
       }
       const q = urlInput.value.trim();
       if (q && !isLikelyUrl(q)) {
@@ -990,9 +999,7 @@
     });
 
     function runSearch(query, playFirstImmediately = false) {
-      if (searchSource === 'movy') {
-        searchMovy(query, playFirstImmediately);
-      } else if (searchSource === 'amazon') {
+      if (searchSource === 'amazon') {
         searchAmazon(query, playFirstImmediately);
       } else {
         searchYouTube(query, playFirstImmediately);
@@ -1040,56 +1047,6 @@
         })
         .catch(() => {
           searchStatusLabel.textContent = 'Prime Video search failed';
-        });
-    }
-
-    function searchMovy(query, playFirstImmediately = false) {
-      searchResultsBox.classList.add('open');
-      searchStatusLabel.textContent = `Searching Movy.sx for "${query}"...`;
-      searchResultsList.innerHTML = '';
-
-      fetch('/api/movy/search?q=' + encodeURIComponent(query))
-        .then(r => r.json())
-        .then(data => {
-          const results = data.results || [];
-          if (results.length === 0) {
-            searchStatusLabel.textContent = 'No Movy.sx results found';
-            return;
-          }
-          if (playFirstImmediately) {
-            const top = results[0];
-            submitStream({
-              url: top.url,
-              title: top.title,
-              thumbnail: top.thumbnail,
-              channel: `Movy.sx • ${top.mediaType === 'tv' ? 'TV Show' : 'Movie'}${top.year ? ' (' + top.year + ')' : ''}`,
-              source: 'webpage'
-            }, 'now');
-            searchResultsBox.classList.remove('open');
-            urlInput.value = '';
-            return;
-          }
-          searchStatusLabel.textContent = `Movy.sx Results for "${query}"`;
-          searchResultsList.innerHTML = results.map(item => {
-            const kindLabel = item.mediaType === 'tv' ? 'TV' : 'Movie';
-            const subParts = [kindLabel, item.year, item.rating ? `★ ${item.rating}` : ''].filter(Boolean);
-            const channelLabel = `Movy.sx • ${subParts.join(' • ')}`;
-            return `
-              <div class="search-item">
-                <img class="search-thumb poster" src="${escHtml(item.thumbnail)}" alt="">
-                <div class="search-meta">
-                  <div class="search-title">${escHtml(item.title)}</div>
-                  <div class="search-sub">${escHtml(subParts.join(' • '))}</div>
-                </div>
-                <div class="search-actions">
-                  <button class="btn-mini jam" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-channel="${escHtml(channelLabel)}" data-thumb="${escHtml(item.thumbnail)}" data-source="webpage" data-mode="now">🚀 Cast</button>
-                </div>
-              </div>
-            `;
-          }).join('');
-        })
-        .catch(() => {
-          searchStatusLabel.textContent = 'Movy.sx search failed';
         });
     }
 
@@ -1180,29 +1137,16 @@
 
     ytBtn.addEventListener('click', () => {
       ytBtn.textContent = "⏳ Launching...";
-      fetch('/api/youtube', { method: 'POST' })
+      apiFetch('/api/youtube', { method: 'POST' })
         .then(() => {
           ytBtn.innerHTML = "<span>📺</span><span>YouTube TV</span>";
           fetchStatus();
         });
     });
 
-    movyBtn.addEventListener('click', () => {
-      movyBtn.textContent = "⏳ Launching...";
-      fetch('/api/movy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
-      })
-        .then(() => {
-          movyBtn.innerHTML = "<span>🎬</span><span>Movy.sx</span>";
-          fetchStatus();
-        });
-    });
-
     amazonBtn.addEventListener('click', () => {
       amazonBtn.textContent = "⏳ Launching...";
-      fetch('/api/amazon', {
+      apiFetch('/api/amazon', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({})
@@ -1216,7 +1160,7 @@
     if (amazonLoginBtn) {
       amazonLoginBtn.addEventListener('click', () => {
         amazonLoginBtn.textContent = "⏳ Opening...";
-        fetch('/api/amazon/login', {
+        apiFetch('/api/amazon/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({})
@@ -1236,7 +1180,7 @@
     if (exitLoginBtn) {
       exitLoginBtn.addEventListener('click', () => {
         exitLoginBtn.textContent = "⏳ Restoring Kiosk...";
-        fetch('/api/kiosk/exit-login', { method: 'POST' })
+        apiFetch('/api/kiosk/exit-login', { method: 'POST' })
           .then(r => r.json())
           .then(res => {
             exitLoginBtn.textContent = "✅ Done Signing In (Return to Kiosk)";
@@ -1350,7 +1294,7 @@
       otaUpdateBtn.addEventListener('click', () => {
         otaUpdateBtn.textContent = "⏳ Checking GitHub...";
         otaUpdateBtn.disabled = true;
-        fetch('/api/update', {
+        apiFetch('/api/update', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ force: false })

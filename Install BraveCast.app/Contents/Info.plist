@@ -5,7 +5,7 @@
     <key>CFBundleExecutable</key>
     <string>Install BraveCast</string>
     <key>CFBundleIdentifier</key>
-    <string>com.glen.bravecast.installer</string>
+    <string>com.bravecast.installer</string>
     <key>CFBundleName</key>
     <string>Install BraveCast</string>
     <key>CFBundleDisplayName</key>

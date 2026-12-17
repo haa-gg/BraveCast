@@ -3,21 +3,19 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.glen.bravecast</string>
+    <string>com.bravecast.receiver</string>
     <key>ProgramArguments</key>
     <array>
         <string>/usr/bin/python3</string>
-        <string>/Users/glen/Documents/StreamCaster/server/server.py</string>
+        <string>receiver/server.py</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/Users/glen/Library/Logs/bravecast.log</string>
+    <string>/tmp/bravecast.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/glen/Library/Logs/bravecast_err.log</string>
-    <key>WorkingDirectory</key>
-    <string>/Users/glen/Documents/StreamCaster/server</string>
+    <string>/tmp/bravecast_err.log</string>
 </dict>
 </plist>

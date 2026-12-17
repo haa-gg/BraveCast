@@ -4,51 +4,48 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Raspberry%20Pi-38bdf8?style=flat-square)](#quickstart-guide)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4ade80?style=flat-square)](LICENSE)
 
-> **Cast YouTube to a Mac, Windows PC, Linux box, or Raspberry Pi with zero ads.** Turn any old laptop, Mac mini, mini PC, or Raspberry Pi into a high-performance, ad-blocking Smart TV media receiver powered by **Brave Browser**, featuring native YouTube DIAL casting, **BraveCast Jam** collaborative party queues, Spotify Connect, and 1-click web video streaming.
+> **Turn any old laptop, Mac mini, Windows PC, Linux box, or Raspberry Pi plugged into a TV into an ad-free YouTube & Spotify Cast receiver.** Powered by **Brave Browser** and zero-dependency Python 3, BraveCast implements native YouTube **DIAL** discovery so anyone on your Wi-Fi can tap the regular **Cast** button in the YouTube app and watch `youtube.com/tv` with Brave Shields blocking ads.
 
 ---
 
 ## Why BraveCast? (Overview)
 
-Commercial streaming sticks like Google Chromecast, Roku, Fire TV, or Apple TV are locked down and force unskippable ads. **BraveCast** is an open-source, zero-dependency **DIY Chromecast and Smart TV receiver** that turns any computer plugged into a TV via HDMI into an ad-free living room media center:
-
-1. **Native YouTube Casting Without Ads (DIAL Protocol):** Tap the regular **Cast** button inside the official YouTube app on iPhone (iOS) or Android, select your TV, and it launches directly into the 10-foot **YouTube Leanback (`youtube.com/tv`)** interface inside Brave Kiosk mode — blocking **100% of pre-roll and mid-roll ads** via Brave Shields.
-2. **BraveCast Jam (Spotify-Style Party Queue for Video):** Multiple friends on the same Wi-Fi can scan a QR code or open the Web Remote (`http://<ip>:8099/`), search **YouTube**, **Movy.sx**, or **Prime Video** directly, launch streamable apps, and add videos/movies/shows to a shared **Fair-Share Round-Robin & Upvote Queue** without hijacking what's currently playing on the TV.
-3. **Continuous Auto-Hop Autopilot (Headless CDP):** Uses Chrome DevTools Protocol (`127.0.0.1:9222`) + YouTube's InnerTube API to automatically advance through your Jam Queue or hop to related YouTube videos when playback ends — never getting stuck on the YouTube TV home screen.
-4. **Native Spotify Connect Speaker:** Integrates with `librespot` in the background to advertise your TV as a high-fidelity Spotify Connect audio receiver.
-5. **1-Click Web Stream Caster Extension:** Includes a Manifest V3 Chrome/Brave extension that sniffs `.m3u8` (HLS) and `.mp4` video streams from any movie/sports website and beams them straight to your TV or Jam Queue.
-6. **Automatic TV Wake & HDMI-CEC Sync:** Automatically wakes the display on cast commands (`caffeinate` on macOS, `SetThreadExecutionState` on Windows, DPMS / `wlr-randr` on Linux) — and on a **Raspberry Pi uses hardware HDMI-CEC** (`cec-client`) to power the TV on and switch HDMI inputs automatically.
-7. **Self-Healing Runtime (`doctor.py`):** Automatically rotates Smart TV User-Agents, computes rolling YouTube InnerTube client versions, cleans stale Chromium profile locks, and runs continuous health diagnostics.
+1. **Native YouTube Casting Without Ads (DIAL Protocol):** Tap the regular **Cast** button in the official YouTube app on iOS or Android and pick your TV. BraveCast launches 10-foot **YouTube Leanback (`youtube.com/tv`)** in Brave Kiosk mode with Brave Shields blocking pre-roll and mid-roll ads.
+2. **Direct Bump Casting & Mobile Web Remote (`http://<ip>:8099/`):** Anyone on your Wi-Fi can cast from the YouTube app or open the Web Remote to search YouTube, launch YouTube TV / Prime Video, or control playback (play/pause, seek, volume, skip, stop). Casting immediately **bumps** the TV to the new video—no queue management required.
+3. **Headless CDP Autopilot (`autoplay.py`):** Steers `youtube.com/tv` over Chrome DevTools Protocol (`127.0.0.1:9223+`) to auto-dismiss the signed-out **"Watch as guest"** screen and advance to the next related video via InnerTube when playback ends.
+4. **Native Spotify Connect Receiver:** Integrates with `librespot` so your TV-connected machine appears as a Spotify Connect speaker.
+5. **TV Input-Swap Audio Guard (`TvSwapGuard`):** Monitors OS audio output and external display state across **macOS** (CoreAudio / CoreGraphics), **Windows** (`winmm` / `GetSystemMetrics`), and **Linux** (`pactl` / DRM sysfs) so the laptop stops playback quietly if your TV switches inputs and audio falls back to built-in laptop speakers.
+6. **Automatic TV Wake & HDMI-CEC Sync:** Wakes displays on cast (`caffeinate` on macOS, `SetThreadExecutionState` + monitor power on Windows, `cec-client` / `cec-ctl` / `wlr-randr` / `xrandr` / `xset` on Linux & Raspberry Pi).
+7. **Self-Healing Runtime (`doctor.py`) & Auto-Setup:** Automatically downloads Brave if missing, swaps HTTP/CDP ports (`8099+` / `9223+`) if another service already binds them, rotates Smart-TV User-Agents, and cleans stale Chromium `SingletonLock` files.
 
 ---
 
 ## Architecture
 
-```
+```text
  ┌────────────────┐          SSDP / HTTP (DIAL)
  │  YouTube App   │ ──────────────────────────────────────┐
  └────────────────┘                                       │
                                                           ▼
  ┌────────────────┐          Spotify Connect (mDNS)   ┌───────────────────┐
- │  Spotify App   │ ────────────────────────────────► │  BraveCast Daemon │  (macOS LaunchAgent)
+ │  Spotify App   │ ────────────────────────────────► │  BraveCast Daemon │  (LaunchAgent / Task / systemd)
  └────────────────┘                                   └─────────┬─────────┘
                                                                 │
  ┌────────────────┐          REST API / SSE                     │
- │  StreamCaster  │ ────────────────────────────────────────────┤
- │  MV3 Extension │                                             │
- └────────────────┘                                             │
-                                                                ▼
+ │  Web Remote /  │ ────────────────────────────────────────────┤
+ │  Extension     │                                             │
+ └────────────────┘                                             ▼
                                       ┌───────────────────────────────────────────────────┐
-                                      │ 1. Wake Display Output (caffeinate -u -t 4)       │
+                                      │ 1. Wake Display / Send HDMI-CEC Active Source     │
                                       │ 2. Launch Dedicated Brave Kiosk Window:           │
-                                      │    --start-fullscreen --user-data-dir=...         │
+                                      │    --kiosk --user-data-dir=...                    │
                                       │    --user-agent="Smart TV Leanback"               │
-                                      │    https://youtube.com/tv (Ad-Free)               │
+                                      │    https://www.youtube.com/tv (Ad-Free)           │
                                       └─────────────────────────┬─────────────────────────┘
                                                                 │  HDMI Output
                                                                 ▼
                                               ┌───────────────────────────────────┐
-                                              │      Vizio / Smart TV Display     │
+                                              │           Living Room TV          │
                                               │    (Auto-Wakes & Plays Stream)    │
                                               └───────────────────────────────────┘
 ```
@@ -59,39 +56,32 @@ Commercial streaming sticks like Google Chromecast, Roku, Fire TV, or Apple TV a
 
 ```text
 BraveCast/
-├── Install BraveCast.app          # Double-click macOS GUI Installer (zero Terminal!)
+├── Install BraveCast.app          # Double-click macOS GUI Installer
 ├── Install BraveCast (Mac).command # Double-click macOS Finder Installer
 ├── Install BraveCast (Windows).bat # Double-click Windows GUI Installer
 ├── install.sh                    # Universal 1-command installer (macOS / Linux / Pi)
 ├── receiver/                     # Runs on the TV-connected machine
-│   ├── server.py                 # Multi-threaded HTTP, SSDP DIAL & Jam Queue Daemon
-│   ├── autoplay.py               # Headless CDP YouTube TV autopilot & InnerTube client
+│   ├── server.py                 # HTTP, SSDP DIAL, CORS/PIN guard, & TVSwap daemon
+│   ├── autoplay.py               # Headless CDP YouTube TV & Prime Video autopilot
+│   ├── cdp.py                    # Minimal stdlib Chrome DevTools Protocol client
 │   ├── doctor.py                 # Self-healing runtime diagnostics & health check
-│   ├── platform_support.py       # macOS / Windows / Linux specifics (wake, CEC, keep-awake, kiosk control)
+│   ├── updater.py                # Zero-dependency GitHub OTA updater
+│   ├── platform_support.py       # macOS / Windows / Linux wake, CEC, audio & display guards
 │   ├── receiver.html             # Ambient standby screen + HLS/MP4 video player
-│   ├── remote.html               # Mobile and desktop Web Remote + BraveCast Jam dashboard
+│   ├── remote.html               # Mobile & desktop Web Remote
 │   ├── hls.min.js                # Bundled HLS player library
-│   ├── com.glen.bravecast.plist  # macOS LaunchAgent template
-│   ├── com.glen.librespot.plist  # Spotify Connect LaunchAgent template
+│   ├── com.bravecast.receiver.plist
+│   ├── com.bravecast.librespot.plist
 │   ├── on_spotify_event.sh       # Spotify playback event hook (macOS / Linux)
 │   └── on_spotify_event.ps1      # Spotify playback event hook (Windows)
-├── macos/
-│   ├── install.sh                # Automated macOS installer (supports --gui and CLI)
-│   └── uninstall.sh              # One-shot macOS uninstaller
-├── linux/
-│   ├── install.sh                # One-shot Linux / Raspberry Pi setup (systemd user service)
-│   └── uninstall.sh
-├── windows/
-│   ├── install.ps1               # One-shot Windows setup (supports -Gui, winget, firewall + startup task)
-│   └── uninstall.ps1
-├── extension/                    # StreamCaster 2.0 Browser Extension
-│   ├── manifest.json             # Manifest V3 configuration
-│   ├── background.js             # Network stream sniffer & icon badge updater
-│   ├── popup.html                # Dark glassmorphic popup UI
-│   ├── popup.js                  # In-popup mini remote & 1-click casting
-│   ├── player.html               # Clean local stream player fallback
-│   └── icons/                    # Extension icons (16px, 48px, 128px)
-├── deploy_to_mbp2.sh             # Deployment sync script for remote Mac
+├── macos/                        # Automated macOS LaunchAgent installer & uninstaller
+├── linux/                        # Automated Linux / Raspberry Pi systemd installer & uninstaller
+├── windows/                      # Automated Windows Scheduled Task installer & uninstaller
+├── extension/                    # Optional Stream Caster MV3 extension (HLS/MP4 & Prime Video)
+├── scripts/deploy_remote.sh      # Helper to sync receiver/ to a remote macOS box over SSH
+├── tests/test_bravecast_qa.py    # Cross-platform messy-device QA unit/integration suite
+├── SECURITY.md                   # LAN trust model, SSRF guard, CORS & optional PIN auth
+├── CONTRIBUTING.md               # Running tests, doctor.py, and submitting PRs
 └── README.md
 ```
 
@@ -99,132 +89,87 @@ BraveCast/
 
 ## Quickstart Guide
 
-### Option A: Easy Double-Click Install (No Command Line Needed!)
+### Option A: Double-Click Install (No Terminal Needed)
 
-Don't want to touch a terminal? Just [**Download `BraveCast-v1.0.0-Installer.zip`**](https://github.com/haa-gg/BraveCast/releases/latest/download/BraveCast-v1.0.0-Installer.zip), unzip it, and double-click:
+Download [**`BraveCast-Installer.zip`**](https://github.com/haa-gg/BraveCast/releases/latest), unzip it, and double-click:
 
 * **On a Mac:** Double-click **`Install BraveCast.app`** (or **`Install BraveCast (Mac).command`**).
-  * *(First time tip: If macOS says the app is from an unidentified developer, **Right-Click → Open** and click **Open**).*
-  * A friendly popup asks what you want to name your TV, automatically downloads & installs **Brave Browser** if you don't have it yet, installs BraveCast into `~/Library/Application Support/BraveCast`, sets it to start automatically at login, and opens your Web Remote!
+  * *(If macOS warns about an unidentified developer, **Right-Click → Open → Open**.)*
+  * Installs Python 3 & Brave Browser if missing, copies the receiver into `~/Library/Application Support/BraveCast`, and registers a LaunchAgent.
 * **On Windows 10 / 11:** Double-click **`Install BraveCast (Windows).bat`**.
-  * Click **Yes** on the Administrator prompt, pick a name for your TV in the popup box, and the wizard automatically installs **Python 3** and **Brave Browser** (via `winget` if missing), sets your Wi-Fi to Private so phones can discover your PC, opens the firewall, and launches your Web Remote!
+  * Installs Python 3.12 and Brave Browser automatically (via `winget` or direct installer), switches your network profile to Private so phones can discover the PC, opens TCP `8099` and UDP `1900` in the firewall, and registers a logon Scheduled Task.
 
----
-
-### Option B: Universal 1-Line Terminal Install (macOS / Linux / Raspberry Pi)
+### Option B: 1-Line Terminal Install (macOS / Linux / Raspberry Pi)
 
 ```bash
 git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash install.sh
 ```
 
----
+<details>
+<summary>Manual / OS-Specific Setup & Options</summary>
 
-### 1a. Manual / CLI Setup (macOS)
+* **macOS CLI:** `bash macos/install.sh --name "Living Room TV"` *(pass `--no-install-brave` to skip Brave install; remove with `bash macos/uninstall.sh`)*.
+* **Windows Administrator PowerShell:** `powershell -ExecutionPolicy Bypass -File windows\install.ps1` *(remove with `windows\uninstall.ps1`)*.
+* **Linux / Raspberry Pi (64-bit OS recommended):**
+  ```bash
+  bash linux/install.sh --autologin
+  ```
+  Installs `python3`, `curl`, `cec-utils`, `v4l-utils` (`cec-ctl`), `x11-xserver-utils`, `xdotool`, `wlr-randr`, and Brave (via `dl.brave.com/install.sh` on 64-bit unless `--no-install-brave`), opens `ufw` if active, and registers a `bravecast` `systemd --user` service (`journalctl --user -u bravecast -f`).
+* **Run directly without installing:**
+  ```bash
+  python3 receiver/server.py
+  ```
+  Check runtime health anytime with `python3 receiver/doctor.py` or `http://localhost:8099/api/doctor`.
 
-1. **Automated CLI install:**
-   ```bash
-   bash macos/install.sh --name "Living Room TV" --install-brave
-   ```
-   *(Remove anytime with `bash macos/uninstall.sh`)*
-
-2. **Or run the receiver daemon manually (to test):**
-   ```bash
-   python3 receiver/server.py
-   ```
-   * Web Remote & Jam Queue: `http://localhost:8099/`
-   * Ambient Receiver Screen: `http://localhost:8099/receiver`
-   * Self-Diagnostic Doctor: `python3 receiver/doctor.py`
-
----
-
-### 1b. Set Up the Receiver (Windows 10 / 11)
-
-1. Install [Python 3](https://www.python.org/downloads/) (tick **Add python.exe to PATH**) and [Brave](https://brave.com/download/).
-2. Clone the repo, then run the installer from an **Administrator** PowerShell:
-   ```powershell
-   git clone https://github.com/haa-gg/BraveCast.git
-   cd BraveCast
-   powershell -ExecutionPolicy Bypass -File windows\install.ps1
-   ```
-   It opens the firewall (TCP 8099, UDP 1900), registers a `BraveCast` scheduled task that starts at logon, and starts the receiver.
-3. To test without installing, just run `python receiver\server.py`.
-
-**Windows notes**
-* The receiver must run in your **logged-in desktop session** (that's why it's a logon task rather than a service) — enable auto-login and disable the lock screen on a dedicated TV PC.
-* Your network must be set to **Private** or phones won't discover the PC.
-* Set the HDMI output as the default audio device (Settings → System → Sound).
-* *(Optional)* Spotify Connect: build [librespot](https://github.com/librespot-org/librespot) (`cargo install librespot`) and run it with `--name "Living Room TV (PC)" --onevent "powershell -File <repo>\receiver\on_spotify_event.ps1"`.
-* Override defaults with environment variables: `BRAVECAST_BROWSER` (path to brave.exe), `BRAVECAST_NAME` (cast target name), `BRAVECAST_PORT`.
-* Remove everything with `windows\uninstall.ps1`.
-
----
-
-### 1c. Set Up the Receiver (Raspberry Pi / Linux)
-
-**Hardware:** a Raspberry Pi 4 (4 GB) or **Pi 5** running **64-bit Raspberry Pi OS (Bookworm) with the desktop**, or any Debian/Ubuntu-style desktop machine. Brave only ships 64-bit ARM/x86 Linux builds — on 32-bit Pi OS, BraveCast falls back to Chromium (works, but no Brave Shields ad blocking).
-
-1. Clone the repo and run the installer as your **normal user** (it calls `sudo` where needed):
-   ```bash
-   git clone https://github.com/haa-gg/BraveCast.git
-   cd BraveCast
-   bash linux/install.sh --install-brave --autologin
-   ```
-   * `--install-brave` installs Brave using Brave's official script. Skip it if Brave is already installed.
-   * `--autologin` makes a Raspberry Pi boot straight to the desktop (the kiosk needs a desktop session to draw on).
-2. The installer also installs `cec-utils`, turns off screen blanking on Raspberry Pi OS, opens `ufw` if it's active, and registers a `bravecast` **systemd user service** that starts at boot.
-3. Check it: `curl http://localhost:8099/api/ping` · logs: `journalctl --user -u bravecast -f`
-4. Remove it with `bash linux/uninstall.sh`.
-
-**Raspberry Pi bonus — real HDMI-CEC.** Unlike a Mac, the Pi's HDMI port has CEC hardware. On every cast BraveCast sends `on 0` + `as` through `cec-client`, which powers the TV on **and makes the Pi the active source, switching the TV's HDMI input for you**. Make sure CEC is enabled in your TV's menu (Vizio: *System → CEC*, Samsung: *Anynet+*, LG: *SIMPLINK*). Set `BRAVECAST_CEC=0` to disable it.
-
-**Linux notes**
-* Works on **Wayland** (Pi OS Bookworm's default) and **X11**. Brave is launched with `--ozone-platform-hint=auto` and `--password-store=basic` so there's no keyring prompt.
-* **Performance:** Brave decodes video in software on a Pi. 1080p YouTube is fine on a Pi 5; a Pi 4 may drop frames on 1080p60 — if so, pick 720p/1080p30 or use a faster machine.
-* Audio goes out over HDMI by default; pick the output in the desktop volume menu if not.
-* *(Optional)* Spotify Connect: install [Raspotify](https://github.com/dtcooper/raspotify) (a packaged librespot) and point its event hook at `receiver/on_spotify_event.sh` (`LIBRESPOT_ONEVENT=<repo>/receiver/on_spotify_event.sh` in `/etc/raspotify/conf`).
-* Env overrides: `BRAVECAST_BROWSER` (path to the browser), `BRAVECAST_NAME` (cast target name), `BRAVECAST_PORT`, `BRAVECAST_CEC=0`.
-* If the machine is a **laptop**, the receiver asks systemd to ignore the lid switch (where polkit allows), so you can close the lid.
-
----
-
-### 2. Install the StreamCaster Browser Extension
-
-1. Open **Brave** or **Google Chrome** on your computer.
-2. Navigate to `brave://extensions` (or `chrome://extensions`).
-3. Turn on **Developer mode** (top right).
-4. Click **Load unpacked** (top left).
-5. Select the [`extension/`](extension/) directory inside this repository.
-6. Pin **Stream Caster** to your browser toolbar!
+</details>
 
 ---
 
 ## How to Use
 
 ### Casting YouTube from iOS or Android
-1. Connect your phone to the same Wi-Fi network as the Mac.
-2. Open the regular **YouTube** app.
-3. Tap the native **Cast button** on any video.
-4. Select **`Living Room TV (Mac)`**.
-5. The Mac wakes the display, opens Brave in fullscreen kiosk mode with YouTube TV, and plays your video **without any ads**.
+1. Connect your phone to the same Wi-Fi network as the receiver machine.
+2. Open the regular **YouTube** app, tap the **Cast** button, and pick **`Living Room TV`**.
+3. The receiver wakes the display, opens Brave in fullscreen kiosk mode with YouTube TV, and plays ad-free.
 
-### Casting Music from Spotify
-1. Open the **Spotify** app on your phone, tablet, or laptop.
-2. Tap the **Devices / Speaker** icon ("Connect to a device").
-3. Select **`Living Room TV (Mac)`**.
-4. Playback starts immediately through CoreAudio/HDMI.
+### Web Remote (`http://<receiver-ip>:8099/`)
+* Search **YouTube** or **Prime Video** and tap **Cast** / **Bump Now** to immediately take over the TV.
+* Control playback (Play/Pause, ±10s/30s seek, Skip, Volume/Mute, Fullscreen, Stop).
+* For Prime Video titles requiring sign-in, tap **Prime Sign-In (Windowed)** in the Web Remote to sign into your persistent `Brave-Kiosk` profile once with a visible cursor, then tap **Done Signing In**.
 
-### Casting Web Video Streams (Movies, Shows, Sports, Movy.sx, Prime Video)
-1. **From the Web Remote (`http://<laptop-ip>:8099/`):** Switch the search toggle to **Movy.sx** or **Prime** to search directly, tap the **Movy.sx** / **Prime Video** app buttons to open the storefront in Brave Kiosk (Widevine DRM auto-enabled), or paste any streaming URL. *(For Prime-only titles, tap **Prime Sign-In (Windowed)** in the Web Remote to sign in once on the TV with a visible cursor & normal browser window — your session persists in the dedicated Brave Kiosk profile.)*
-2. **From your browser (StreamCaster Extension):** Navigate to any streaming site and start playback — on **Movy.sx** (even in a PWA window), StreamCaster injects a native **Cast icon** right next to the player's fullscreen button! On any other site, click the extension icon to cast sniffed `.m3u8`/`.mp4` streams, or tap **Cast Current Web Page** (**Cast Prime Video Page** on DRM sites) to beam the page into Brave Kiosk.
-3. Control playback via the in-popup mini remote or the mobile dashboard at `http://<laptop-ip>:8099/`.
+### Optional: Spotify Connect & Browser Extension
+* **Spotify Connect:** Install `librespot` (macOS/Linux/Windows) with `--onevent` pointing at `receiver/on_spotify_event.sh` (or `.ps1` on Windows).
+* **Stream Caster Extension (`extension/`):** Load unpacked in `brave://extensions` to cast detected `.m3u8`/`.mp4` streams or Prime Video tabs directly from your desktop browser. *(Note: the extension defaults to `http://localhost:8099` and can be pointed at any LAN/Tailscale IP via its ⚙️ settings; if your receiver swaps off `8099`, it automatically probes `8099–8105`.)*
+
+---
+
+## Configuration, Security & Updates
+
+* **LAN Trust & Optional PIN (`BRAVECAST_PIN`):** BraveCast is designed for trusted home LANs / Tailscale networks. `/api/proxy` blocks private/loopback/metadata IP ranges (SSRF protection) and CORS rejects public web origins. To require a PIN on all cast/control/update endpoints, set `BRAVECAST_PIN=1234` before starting `server.py` (the Web Remote and extension will prompt for it). See [SECURITY.md](SECURITY.md).
+* **Updates (Notify-Only by Default):** The background loop checks GitHub `main` for updates and logs a notice when one is available. It will **not** auto-apply updates unless you click **Check for Updates** in the Web Remote or set `BRAVECAST_AUTO_UPDATE=1`.
+* **Environment Variables:**
+  * `BRAVECAST_NAME` — Friendly TV name advertised over DIAL
+  * `BRAVECAST_PORT` / `BRAVECAST_PORT_STRICT=1` — Preferred HTTP port (default `8099`; auto-swaps `8099–8114` if busy unless strict)
+  * `BRAVECAST_CDP_PORT` — Preferred DevTools port (default `9223`; auto-swaps if busy)
+  * `BRAVECAST_PIN` — Optional PIN required for API mutations
+  * `BRAVECAST_AUTOPLAY=0` / `BRAVECAST_YT_GUEST=0` — Disable YouTube autoplay safety net or guest chooser auto-dismiss
+  * `BRAVECAST_TV_AUDIO_GUARD=0` — Disable automatic stop when TV audio falls back to built-in speakers
+  * `BRAVECAST_CEC=0` — Disable HDMI-CEC commands on Linux/Pi
+  * `BRAVECAST_AUTO_INSTALL_BROWSER=0` — Disable automatic Brave download if missing
+
+---
+
+## Known Limitations
+
+* **YouTube TV (`youtube.com/tv`) changes:** BraveCast uses a Smart-TV User-Agent and DOM/CDP hooks. If YouTube updates its Leanback layout or retires a User-Agent, run `python3 receiver/doctor.py` to diagnose; `doctor.py` automatically falls forward through ranked Smart-TV User-Agents.
+* **Prime Video / DRM sites:** Widevine DRM requires a headed Brave window and an initial sign-in via **Prime Sign-In (Windowed)**. Arbitrary third-party websites with custom anti-bot walls or non-standard players are not guaranteed to work.
+* **Unsigned installers:** `Install BraveCast.app` and `Install BraveCast (Windows).bat` are not notarized/EV-signed, so macOS Gatekeeper or Windows SmartScreen may show a first-run warning.
 
 ---
 
 ## TV Hardware Tips
 
-* **Vizio TVs:**
-  * **System $\rightarrow$ Power Mode:** Set to **Quick Start** *(keeps HDMI signal sensing active when the screen is dark)*.
-  * **System $\rightarrow$ CEC:** Ensure CEC is **Enabled**.
+* **Vizio TVs:** Set **System → Power Mode** to **Quick Start** and enable **CEC**.
 * **Samsung TVs:** Enable **Anynet+ (HDMI-CEC)** and **Auto Power Link**.
 * **LG TVs:** Enable **Simplink (HDMI-CEC)** and **Auto Power Sync**.
 * **Sony TVs:** Enable **BRAVIA Sync** and **Auto Devices Power On**.
@@ -233,4 +178,4 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
 
 ## License
 
-[MIT License](LICENSE) © 2026 Glen Gengel
+[MIT License](LICENSE)

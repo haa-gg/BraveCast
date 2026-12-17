@@ -120,7 +120,13 @@ chmod +x "$INSTALL_DIR/server.py" "$INSTALL_DIR/doctor.py" "$INSTALL_DIR/on_spot
 
 # 4. Generate macOS LaunchAgent plist dynamically for this user
 PYTHON_BIN="$(command -v python3 || echo /usr/bin/python3)"
-PLIST_PATH="$LAUNCH_AGENTS/com.glen.bravecast.plist"
+PLIST_PATH="$LAUNCH_AGENTS/com.bravecast.receiver.plist"
+
+# Unload legacy com.glen.bravecast if present
+if [ -f "$LAUNCH_AGENTS/com.glen.bravecast.plist" ]; then
+  launchctl unload "$LAUNCH_AGENTS/com.glen.bravecast.plist" 2>/dev/null || true
+  rm -f "$LAUNCH_AGENTS/com.glen.bravecast.plist"
+fi
 
 cat > "$PLIST_PATH" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -128,7 +134,7 @@ cat > "$PLIST_PATH" << PLIST
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.glen.bravecast</string>
+    <string>com.bravecast.receiver</string>
     <key>ProgramArguments</key>
     <array>
         <string>$PYTHON_BIN</string>
@@ -167,14 +173,18 @@ fi
 LIBRESPOT_BIN="$(command -v librespot || true)"
 if [ -n "$LIBRESPOT_BIN" ]; then
   echo "==> Configuring Spotify Connect ($LIBRESPOT_BIN)"
-  SPOT_PLIST="$LAUNCH_AGENTS/com.glen.librespot.plist"
+  SPOT_PLIST="$LAUNCH_AGENTS/com.bravecast.librespot.plist"
+  if [ -f "$LAUNCH_AGENTS/com.glen.librespot.plist" ]; then
+    launchctl unload "$LAUNCH_AGENTS/com.glen.librespot.plist" 2>/dev/null || true
+    rm -f "$LAUNCH_AGENTS/com.glen.librespot.plist"
+  fi
   cat > "$SPOT_PLIST" << SPLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.glen.librespot</string>
+    <string>com.bravecast.librespot</string>
     <key>ProgramArguments</key>
     <array>
         <string>$LIBRESPOT_BIN</string>

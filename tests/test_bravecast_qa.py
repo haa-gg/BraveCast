@@ -299,5 +299,93 @@ class TestUpdaterResilience(unittest.TestCase):
         self.assertIn("error", res)
 
 
+class TestSecurityAndCrossPlatformGuards(unittest.TestCase):
+    def test_origin_and_proxy_ssrf_guards(self):
+        self.assertTrue(srv.is_allowed_origin(""))
+        self.assertTrue(srv.is_allowed_origin("chrome-extension://abcdefghijklmnop"))
+        self.assertTrue(srv.is_allowed_origin("http://localhost:8099"))
+        self.assertTrue(srv.is_allowed_origin("http://192.168.1.50:8099"))
+        self.assertTrue(srv.is_allowed_origin("http://100.64.0.1:8099"))
+        self.assertFalse(srv.is_allowed_origin("https://evil.example.com"))
+
+        self.assertFalse(srv.is_safe_proxy_url("http://127.0.0.1:8099/api/status"))
+        self.assertFalse(srv.is_safe_proxy_url("http://169.254.169.254/latest/meta-data/"))
+        self.assertFalse(srv.is_safe_proxy_url("http://192.168.1.1/admin"))
+        self.assertFalse(srv.is_safe_proxy_url("file:///etc/passwd"))
+        with mock.patch.object(
+            socket,
+            "getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+        ):
+            self.assertTrue(srv.is_safe_proxy_url("https://cdn.example.com/live.m3u8"))
+
+    def test_pin_and_disallowed_origin_enforcement(self):
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.BraveCastHandler)
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            with mock.patch.object(srv, "API_PIN", "4321"):
+                # Public origin blocked with 403
+                req_bad_origin = urllib.request.Request(
+                    base + "/api/wake",
+                    data=b"{}",
+                    headers={"Content-Type": "application/json", "Origin": "https://evil.example.com"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req_bad_origin, timeout=5)
+                self.assertEqual(ctx.exception.code, 403)
+
+                # Missing PIN blocked with 401
+                req_no_pin = urllib.request.Request(
+                    base + "/api/wake",
+                    data=b"{}",
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx2:
+                    urllib.request.urlopen(req_no_pin, timeout=5)
+                self.assertEqual(ctx2.exception.code, 401)
+
+                # Valid PIN succeeds with 200
+                with mock.patch.object(ps, "wake_display"):
+                    req_ok = urllib.request.Request(
+                        base + "/api/wake",
+                        data=b"{}",
+                        headers={"Content-Type": "application/json", "X-BraveCast-Pin": "4321"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_ok, timeout=5) as r:
+                        self.assertEqual(r.status, 200)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_linux_pactl_audio_output_parsing(self):
+        sinks = (
+            "Sink #0\n"
+            "\tName: alsa_output.pci-0000_00_1f.3.analog-stereo\n"
+            "\tActive Port: analog-output-speaker\n"
+            "Sink #1\n"
+            "\tName: alsa_output.pci-0000_00_1f.3.hdmi-stereo\n"
+            "\tActive Port: hdmi-output-0\n"
+        )
+        with mock.patch.object(shutil, "which", return_value="/usr/bin/pactl"), \
+             mock.patch.object(
+                 ps,
+                 "_run",
+                 side_effect=[
+                     subprocess.CompletedProcess(["pactl"], 0, stdout="alsa_output.pci-0000_00_1f.3.analog-stereo\n"),
+                     subprocess.CompletedProcess(["pactl"], 0, stdout=sinks),
+                 ],
+             ):
+            info = ps._get_linux_audio_output_info()
+        self.assertTrue(info["supported"])
+        self.assertTrue(info["isBuiltinSpeaker"])
+        self.assertTrue(info["hasExternalAudio"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

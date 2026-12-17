@@ -129,11 +129,8 @@ chrome.runtime.onStartup.addListener(() => {
   chrome.action.setBadgeText({ text: "" });
 });
 
-const FALLBACK_HOSTS = [
-  "http://192.168.1.19:8099",
-  "http://100.111.144.16:8099",
-  "http://localhost:8099"
-];
+const DEFAULT_HOST = "http://localhost:8099";
+const PORT_FALLBACKS = [8099, 8100, 8101, 8102, 8103, 8104, 8105];
 
 async function pingHost(host, timeoutMs = 1800) {
   const controller = new AbortController();
@@ -148,17 +145,32 @@ async function pingHost(host, timeoutMs = 1800) {
   }
 }
 
-async function resolveReceiverHost() {
-  const stored = await chrome.storage.local.get({ targetHost: FALLBACK_HOSTS[0] });
-  const primary = (stored.targetHost || FALLBACK_HOSTS[0]).replace(/\/+$/, "");
+function buildPortCandidates(rawHost) {
+  const clean = (rawHost || DEFAULT_HOST).replace(/\/+$/, "");
+  const list = [clean];
   try {
-    const found = await pingHost(primary, 1600);
+    const u = new URL(clean);
+    const basePort = parseInt(u.port || "8099", 10);
+    for (const p of PORT_FALLBACKS) {
+      if (p !== basePort) list.push(`${u.protocol}//${u.hostname}:${p}`);
+    }
+    if (u.hostname !== "localhost" && u.hostname !== "127.0.0.1") {
+      for (const p of PORT_FALLBACKS) list.push(`http://localhost:${p}`);
+    }
+  } catch (_) {}
+  return Array.from(new Set(list));
+}
+
+async function resolveReceiverHost() {
+  const stored = await chrome.storage.local.get({ targetHost: DEFAULT_HOST });
+  const candidates = buildPortCandidates(stored.targetHost || DEFAULT_HOST);
+  try {
+    const found = await pingHost(candidates[0], 1400);
     await chrome.storage.local.set({ targetHost: found.host, deviceName: found.info.name || "BraveCast TV" });
     return found;
   } catch (_) {}
 
-  const candidates = FALLBACK_HOSTS.filter(h => h !== primary);
-  const found = await Promise.any(candidates.map(h => pingHost(h, 2000)));
+  const found = await Promise.any(candidates.slice(1).map(h => pingHost(h, 1800)));
   await chrome.storage.local.set({ targetHost: found.host, deviceName: found.info.name || "BraveCast TV" });
   return found;
 }
@@ -204,7 +216,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.set({
     streams: [],
-    targetHost: FALLBACK_HOSTS[0]
+    targetHost: DEFAULT_HOST
   });
   chrome.action.setBadgeText({ text: "" });
 });

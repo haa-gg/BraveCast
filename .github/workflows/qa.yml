@@ -42,7 +42,7 @@ jobs:
           bash -n install.sh
           bash -n macos/install.sh
           bash -n linux/install.sh
-          bash -n deploy_to_mbp2.sh
+          bash -n scripts/deploy_remote.sh
           bash -n receiver/on_spotify_event.sh
 
       - name: Run messy-device QA test suite
