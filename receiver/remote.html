@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>BraveCast Jam • Living Room TV</title>
+  <title>BraveCast • Living Room TV</title>
   <style>
     :root {
       --bg: #0b0f19;
@@ -708,10 +708,10 @@
     <!-- Top Header -->
     <div class="header">
       <div class="brand">
-        <h1>🦁 BraveCast Jam</h1>
+        <h1>🦁 BraveCast</h1>
       </div>
       <div class="header-right">
-        <button class="user-pill" id="user-pill" title="Tap to set your Jam nickname">
+        <button class="user-pill" id="user-pill" title="Tap to set your display name">
           <span>👤</span>
           <span id="user-name-label">Guest</span>
         </button>
@@ -722,7 +722,7 @@
       </div>
     </div>
 
-    <!-- Search & Add to Jam Card -->
+    <!-- Search & Cast Card -->
     <div class="card cast-form">
       <div class="cast-header">
         <label id="search-box-label">Search or Paste Link</label>
@@ -736,8 +736,8 @@
         <input type="text" id="stream-url-input" placeholder="Search YouTube or paste any URL..." autocomplete="off">
       </div>
       <div class="action-btn-row">
-        <button class="btn-jam-add" id="jam-add-btn">➕ Add to Jam / Search</button>
-        <button class="btn-play-now" id="play-now-btn">🚀 Play Now</button>
+        <button class="btn-jam-add" id="search-or-cast-btn">🔍 Search / Cast Link</button>
+        <button class="btn-play-now" id="play-now-btn">🚀 Bump Now</button>
       </div>
 
       <!-- Search Results -->
@@ -797,22 +797,6 @@
       </div>
     </div>
 
-    <!-- Jam Queue Card -->
-    <div class="card">
-      <div class="jam-header">
-        <div class="jam-title-wrap">
-          <h3>🎶 Up Next in Jam</h3>
-          <span class="jam-count-badge" id="jam-count">0</span>
-        </div>
-        <button class="btn-clear-jam" id="clear-jam-btn" style="display: none;">Clear All</button>
-      </div>
-      <div id="jam-queue-container">
-        <div style="font-size: 13px; color: var(--text-muted); text-align: center; padding: 10px 4px;">
-          Queue is open — search YouTube above or paste a link to add to the Jam! When the queue ends, ♾️ Autoplay keeps going.
-        </div>
-      </div>
-    </div>
-
     <!-- Now Playing Card -->
     <div class="card now-playing" id="player-card">
       <div class="stream-tag" id="status-tag">Ambient Standby</div>
@@ -831,7 +815,7 @@
         <button class="btn-circle" id="btn-back" title="Rewind 10s">⏪</button>
         <button class="btn-circle large" id="btn-playpause" title="Play / Pause">▶️</button>
         <button class="btn-circle" id="btn-fwd" title="Forward 30s">⏩</button>
-        <button class="btn-circle" id="btn-skip" title="Skip to Next in Jam / Autoplay">⏭️</button>
+        <button class="btn-circle" id="btn-skip" title="Skip to Next Video">⏭️</button>
       </div>
 
       <div class="sub-controls">
@@ -869,7 +853,7 @@
 
   <script>
     const urlInput = document.getElementById('stream-url-input');
-    const jamAddBtn = document.getElementById('jam-add-btn');
+    const searchOrCastBtn = document.getElementById('search-or-cast-btn');
     const playNowBtn = document.getElementById('play-now-btn');
     const searchResultsBox = document.getElementById('search-results');
     const searchResultsList = document.getElementById('search-results-list');
@@ -898,9 +882,6 @@
     const volBar = document.getElementById('vol-bar');
     const btnFs = document.getElementById('btn-fs');
     const btnStop = document.getElementById('btn-stop');
-    const jamQueueContainer = document.getElementById('jam-queue-container');
-    const jamCountBadge = document.getElementById('jam-count');
-    const clearJamBtn = document.getElementById('clear-jam-btn');
     const historyContainer = document.getElementById('history-container');
     const userPill = document.getElementById('user-pill');
     const userNameLabel = document.getElementById('user-name-label');
@@ -911,7 +892,7 @@
     let isSeeking = false;
     let toastTimer = null;
 
-    // Persistent client ID & nickname for Fair-Share Jam and Upvoting
+    // Persistent client ID & nickname so the TV shows who bumped it
     let clientId = localStorage.getItem('bravecast_client_id');
     if (!clientId) {
       clientId = 'u_' + Math.random().toString(36).slice(2, 10);
@@ -921,12 +902,12 @@
     userNameLabel.textContent = userName;
 
     userPill.addEventListener('click', () => {
-      const next = prompt('Enter your name for the Jam Queue:', userName);
+      const next = prompt('Enter your display name:', userName);
       if (next && next.trim()) {
         userName = next.trim().slice(0, 20);
         localStorage.setItem('bravecast_user_name', userName);
         userNameLabel.textContent = userName;
-        showToast(`Joined Jam as ${userName}`);
+        showToast(`Casting as ${userName}`);
       }
     });
 
@@ -969,7 +950,7 @@
       .catch(err => console.error("Control error:", err));
     }
 
-    function submitStream(payload, mode = 'auto') {
+    function submitStream(payload, mode = 'now') {
       const body = Object.assign({}, payload, {
         addedBy: userName,
         clientId: clientId,
@@ -983,7 +964,6 @@
       .then(r => r.json())
       .then(res => {
         if (res.message) showToast(res.message);
-        if (res.jamQueue) renderJamQueue(res.jamQueue);
         fetchStatus();
       })
       .catch(err => showToast("Cast failed: " + err));
@@ -1053,8 +1033,7 @@
                 <div class="search-sub">${escHtml(item.subtitle || 'Prime Video')}</div>
               </div>
               <div class="search-actions">
-                <button class="btn-mini jam" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-channel="Prime Video" data-source="webpage" data-mode="queue">+ Jam</button>
-                <button class="btn-mini now" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-channel="Prime Video" data-source="webpage" data-mode="now">▶️</button>
+                <button class="btn-mini jam" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-channel="Prime Video" data-source="webpage" data-mode="now">🚀 Cast</button>
               </div>
             </div>
           `).join('');
@@ -1103,8 +1082,7 @@
                   <div class="search-sub">${escHtml(subParts.join(' • '))}</div>
                 </div>
                 <div class="search-actions">
-                  <button class="btn-mini jam" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-channel="${escHtml(channelLabel)}" data-thumb="${escHtml(item.thumbnail)}" data-source="webpage" data-mode="queue">+ Jam</button>
-                  <button class="btn-mini now" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-channel="${escHtml(channelLabel)}" data-thumb="${escHtml(item.thumbnail)}" data-source="webpage" data-mode="now">▶️</button>
+                  <button class="btn-mini jam" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-channel="${escHtml(channelLabel)}" data-thumb="${escHtml(item.thumbnail)}" data-source="webpage" data-mode="now">🚀 Cast</button>
                 </div>
               </div>
             `;
@@ -1144,8 +1122,7 @@
                 <div class="search-sub">${escHtml(item.channel)}${item.duration ? ' • ' + escHtml(item.duration) : ''}</div>
               </div>
               <div class="search-actions">
-                <button class="btn-mini jam" data-vid="${escHtml(item.videoId)}" data-title="${escHtml(item.title)}" data-channel="${escHtml(item.channel)}" data-thumb="${escHtml(item.thumbnail)}" data-mode="queue">+ Jam</button>
-                <button class="btn-mini now" data-vid="${escHtml(item.videoId)}" data-title="${escHtml(item.title)}" data-channel="${escHtml(item.channel)}" data-thumb="${escHtml(item.thumbnail)}" data-mode="now">▶️</button>
+                <button class="btn-mini jam" data-vid="${escHtml(item.videoId)}" data-title="${escHtml(item.title)}" data-channel="${escHtml(item.channel)}" data-thumb="${escHtml(item.thumbnail)}" data-mode="now">🚀 Cast</button>
               </div>
             </div>
           `).join('');
@@ -1165,7 +1142,7 @@
           title: btn.dataset.title,
           channel: btn.dataset.channel,
           thumbnail: btn.dataset.thumb
-        }, btn.dataset.mode || 'queue');
+        }, btn.dataset.mode || 'now');
       } else {
         submitStream({
           url: btn.dataset.url,
@@ -1173,7 +1150,7 @@
           channel: btn.dataset.channel || '',
           thumbnail: btn.dataset.thumb || '',
           source: btn.dataset.source || 'webpage'
-        }, btn.dataset.mode || 'queue');
+        }, btn.dataset.mode || 'now');
       }
     });
 
@@ -1181,88 +1158,25 @@
       searchResultsBox.classList.remove('open');
     });
 
-    function handleInputAction(mode) {
+    function handleInputAction(playFirstImmediately) {
       const raw = urlInput.value.trim();
       if (!raw) return;
       if (isLikelyUrl(raw)) {
         const normalized = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
-        submitStream({ url: normalized }, mode);
+        submitStream({ url: normalized }, 'now');
         urlInput.value = '';
         searchResultsBox.classList.remove('open');
       } else {
-        runSearch(raw, mode === 'now');
+        runSearch(raw, playFirstImmediately);
       }
     }
 
-    jamAddBtn.addEventListener('click', () => handleInputAction('queue'));
-    playNowBtn.addEventListener('click', () => handleInputAction('now'));
+    searchOrCastBtn.addEventListener('click', () => handleInputAction(false));
+    playNowBtn.addEventListener('click', () => handleInputAction(true));
 
     urlInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') handleInputAction('queue');
+      if (e.key === 'Enter') handleInputAction(false);
     });
-
-    function jamAction(action, id = null) {
-      fetch('/api/jam/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: action, id: id, clientId: clientId })
-      })
-      .then(r => r.json())
-      .then(res => {
-        if (res.jamQueue) renderJamQueue(res.jamQueue);
-        fetchStatus();
-      });
-    }
-
-    clearJamBtn.addEventListener('click', () => jamAction('clear'));
-
-    jamQueueContainer.addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-jam-act]');
-      if (!btn) return;
-      jamAction(btn.dataset.jamAct, btn.dataset.id);
-    });
-
-    function renderJamQueue(queue) {
-      jamCountBadge.textContent = queue.length;
-      clearJamBtn.style.display = queue.length > 0 ? 'inline-block' : 'none';
-      if (!queue || queue.length === 0) {
-        jamQueueContainer.innerHTML = `
-          <div style="font-size: 13px; color: var(--text-muted); text-align: center; padding: 10px 4px;">
-            Queue is open — search YouTube above or paste a link to add to the Jam! When the queue ends, ♾️ Autoplay keeps going.
-          </div>
-        `;
-        return;
-      }
-
-      jamQueueContainer.innerHTML = queue.map((item, idx) => {
-        const voted = Array.isArray(item.voters) && item.voters.includes(clientId);
-        const posLabel = item.priority > 0 ? '⬆️' : `#${idx + 1}`;
-        const thumbHtml = item.thumbnail
-          ? `<img class="jam-thumb" src="${escHtml(item.thumbnail)}" alt="">`
-          : `<div class="jam-thumb" style="display:flex;align-items:center;justify-content:center;font-size:16px;">🎬</div>`;
-        return `
-          <div class="jam-item">
-            <div class="jam-pos">${posLabel}</div>
-            ${thumbHtml}
-            <div class="jam-info">
-              <div class="jam-item-title">${escHtml(item.title)}</div>
-              <div class="jam-item-meta">
-                <span class="user-chip">👤 ${escHtml(item.addedBy || 'Guest')}</span>
-                ${item.channel ? `<span>• ${escHtml(item.channel)}</span>` : ''}
-              </div>
-            </div>
-            <div class="jam-actions">
-              <button class="btn-vote ${voted ? 'voted' : ''}" data-jam-act="vote" data-id="${escHtml(item.id)}" title="Upvote">
-                🔥 ${item.votes || 0}
-              </button>
-              <button class="btn-q-act" data-jam-act="play_next" data-id="${escHtml(item.id)}" title="Play Next">⬆️</button>
-              <button class="btn-q-act" data-jam-act="play_now" data-id="${escHtml(item.id)}" title="Play Now">▶️</button>
-              <button class="btn-q-act" data-jam-act="remove" data-id="${escHtml(item.id)}" title="Remove">✕</button>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
 
     ytBtn.addEventListener('click', () => {
       ytBtn.textContent = "⏳ Launching...";
@@ -1380,7 +1294,7 @@
             nowTitle.textContent = data.stream.title || data.stream.url;
             if (data.stream.addedBy) {
               nowAddedBy.style.display = 'block';
-              nowAddedBy.textContent = `Queued by ${data.stream.addedBy}`;
+              nowAddedBy.textContent = `Cast by ${data.stream.addedBy}`;
             } else {
               nowAddedBy.style.display = 'none';
             }
@@ -1401,10 +1315,6 @@
             btnAutoplayToggle.style.borderColor = data.autoplay.enabled ? "rgba(168, 85, 247, 0.6)" : "rgba(255, 255, 255, 0.2)";
           }
 
-          if (Array.isArray(data.jamQueue)) {
-            renderJamQueue(data.jamQueue);
-          }
-
           if (typeof data.volume === 'number') {
             volBar.value = data.volume;
             btnMute.textContent = data.muted || data.volume === 0 ? "🔇" : "🔊";
@@ -1416,9 +1326,9 @@
 
           if (data.history && data.history.length > 0) {
             historyContainer.innerHTML = data.history.map(item => `
-              <div class="history-item" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}">
+              <div class="history-item" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-source="${escHtml(item.source || '')}">
                 <div class="history-title">${escHtml(item.title)}</div>
-                <div class="history-btn">+ Jam 🎶</div>
+                <div class="history-btn">🚀 Cast</div>
               </div>
             `).join('');
           }
@@ -1429,7 +1339,11 @@
     historyContainer.addEventListener('click', (e) => {
       const row = e.target.closest('.history-item');
       if (!row) return;
-      submitStream({ url: row.dataset.url, title: row.dataset.title }, 'queue');
+      submitStream({
+        url: row.dataset.url,
+        title: row.dataset.title,
+        source: row.dataset.source || undefined
+      }, 'now');
     });
 
     if (otaUpdateBtn) {
@@ -1465,14 +1379,6 @@
       });
     }
 
-    // Listen to SSE for instant Jam Queue updates across all phones
-    try {
-      const es = new EventSource('/api/events');
-      es.addEventListener('JAM_UPDATE', (e) => {
-        try { renderJamQueue(JSON.parse(e.data)); } catch (_) {}
-      });
-    } catch (_) {}
-
     // 1-Tap Mobile Bookmarklet generator (works in Brave Mobile on iOS & Android)
     const copyBookmarkletBtn = document.getElementById('copy-bookmarklet-btn');
     if (copyBookmarkletBtn) {
@@ -1501,7 +1407,7 @@
       const targetUrl = urlMatch ? urlMatch[0] : rawCast.trim();
       const pageUrl = params.get('page') || targetUrl;
       const title = params.get('title') || '';
-      const mode = params.get('mode') || 'auto';
+      const mode = params.get('mode') || 'now';
       // Clean URL bar so refreshing the remote doesn't re-cast
       try {
         history.replaceState({}, document.title, location.pathname);

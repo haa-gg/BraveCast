@@ -1,0 +1,49 @@
+name: BraveCast Cross-Platform QA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  qa:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.12"
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Compile Python modules
+        run: python -m compileall -q receiver tests
+
+      - name: Validate shell scripts (POSIX)
+        if: runner.os != 'Windows'
+        run: |
+          bash -n install.sh
+          bash -n macos/install.sh
+          bash -n linux/install.sh
+          bash -n deploy_to_mbp2.sh
+          bash -n receiver/on_spotify_event.sh
+
+      - name: Run messy-device QA test suite
+        run: python -m unittest discover -s tests -p "test_*.py" -v

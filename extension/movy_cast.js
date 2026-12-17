@@ -103,10 +103,7 @@
         }
         if (btn) btn.style.color = '#a855f7';
         const label = resp.deviceName || 'TV';
-        const msg = resp.result && resp.result.queued
-          ? `✅ Queued on ${label} (#${resp.result.position})`
-          : `✅ Playing on ${label}`;
-        showToast(msg);
+        showToast(`✅ Playing on ${label}`);
       }
     );
   }

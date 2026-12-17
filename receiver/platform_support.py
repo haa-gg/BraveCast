@@ -87,6 +87,7 @@ def find_browser():
     candidates = []
     if IS_MAC:
         candidates.append("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")
+        candidates.append(os.path.expanduser("~/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"))
     elif IS_WINDOWS:
         for env in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
             base = os.environ.get(env)
@@ -116,6 +117,114 @@ def find_browser():
                 return found
 
     return candidates[0] if candidates else "brave"
+
+
+def browser_exists(path=None):
+    """Return True if `path` (or `find_browser()`) resolves to an installed executable."""
+    target = path or find_browser()
+    return bool(target and (os.path.exists(target) or shutil.which(target)))
+
+
+_browser_install_lock = threading.Lock()
+
+
+def ensure_browser(auto_install=None):
+    """
+    Ensure Brave Browser (or Linux Chromium fallback) is installed, downloading Brave
+    automatically if missing (disable with BRAVECAST_AUTO_INSTALL_BROWSER=0).
+    """
+    if auto_install is None:
+        auto_install = os.environ.get("BRAVECAST_AUTO_INSTALL_BROWSER") != "0"
+
+    path = find_browser()
+    if browser_exists(path) or not auto_install:
+        return path
+
+    with _browser_install_lock:
+        path = find_browser()
+        if browser_exists(path):
+            return path
+
+        import tempfile
+        import urllib.request
+
+        print("📥 Brave Browser not detected — downloading & installing Brave automatically...")
+        try:
+            if IS_MAC:
+                tmp_dmg = os.path.join(tempfile.gettempdir(), f"bravecast_brave_{os.getpid()}.dmg")
+                mount_dir = ""
+                try:
+                    urllib.request.urlretrieve("https://laptop-updates.brave.com/latest/osx", tmp_dmg)
+                    attach = subprocess.run(
+                        ["hdiutil", "attach", tmp_dmg, "-nobrowse", "-readonly"],
+                        capture_output=True,
+                        text=True,
+                        timeout=120,
+                    )
+                    for line in (attach.stdout or "").splitlines():
+                        parts = line.split("\t")
+                        if parts and os.path.isdir(parts[-1].strip()):
+                            mount_dir = parts[-1].strip()
+                    src_app = os.path.join(mount_dir, "Brave Browser.app") if mount_dir else ""
+                    if src_app and os.path.isdir(src_app):
+                        for dest_root in ("/Applications", os.path.expanduser("~/Applications")):
+                            try:
+                                os.makedirs(dest_root, exist_ok=True)
+                                dest_app = os.path.join(dest_root, "Brave Browser.app")
+                                if os.path.exists(dest_app):
+                                    shutil.rmtree(dest_app, ignore_errors=True)
+                                shutil.copytree(src_app, dest_app, symlinks=True)
+                                print(f"✅ Installed Brave Browser to {dest_app}")
+                                break
+                            except OSError:
+                                continue
+                finally:
+                    if mount_dir:
+                        _run(["hdiutil", "detach", mount_dir, "-quiet"])
+                    if os.path.exists(tmp_dmg):
+                        try:
+                            os.unlink(tmp_dmg)
+                        except OSError:
+                            pass
+
+            elif IS_WINDOWS:
+                installed = False
+                if shutil.which("winget"):
+                    res = _run([
+                        "winget", "install", "--id", "Brave.Brave", "-e",
+                        "--accept-package-agreements", "--accept-source-agreements", "--silent",
+                    ])
+                    installed = (res.returncode == 0)
+                if not installed:
+                    import platform as _plat
+                    arch = (_plat.machine() or "").lower()
+                    url = "https://laptop-updates.brave.com/latest/winarm64" if "arm" in arch else "https://laptop-updates.brave.com/latest/winx64"
+                    tmp_exe = os.path.join(tempfile.gettempdir(), f"bravecast_brave_{os.getpid()}.exe")
+                    try:
+                        urllib.request.urlretrieve(url, tmp_exe)
+                        _run([tmp_exe, "/silent", "/install"])
+                    finally:
+                        if os.path.exists(tmp_exe):
+                            try:
+                                os.unlink(tmp_exe)
+                            except OSError:
+                                pass
+
+            elif IS_LINUX:
+                import platform as _plat
+                arch = (_plat.machine() or "").lower()
+                if arch not in ("armv7l", "armv6l", "i386", "i686") and shutil.which("curl"):
+                    can_sudo = (os.geteuid() == 0) or (_run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0)
+                    if can_sudo:
+                        subprocess.run(
+                            ["sh", "-c", "curl -fsS https://dl.brave.com/install.sh | sh"],
+                            check=False,
+                            timeout=180,
+                        )
+        except Exception as e:
+            print(f"⚠️ Auto-install of Brave Browser failed: {e}")
+
+    return find_browser()
 
 
 def extra_browser_flags():
@@ -155,23 +264,33 @@ _cec_last = 0.0
 
 def cec_wake_tv():
     """
-    Power the TV on and claim the active source, which makes the TV switch to our HDMI input.
-    Needs `cec-client` (apt install cec-utils). Macs and most PCs have no CEC hardware, so this is a no-op there.
+    Power the TV on and claim the active source using multiple HDMI-CEC tools/commands
+    (`cec-client`, `cec-ctl`), since different TVs and Pi OS versions respond to different sequences.
     Disable with BRAVECAST_CEC=0.
     """
     global _cec_last
     if os.environ.get("BRAVECAST_CEC") == "0":
         return
     cec = shutil.which("cec-client")
-    if not cec:
+    cec_ctl = shutil.which("cec-ctl")
+    if not cec and not cec_ctl:
         return
     with _cec_lock:
         if time.time() - _cec_last < 60:  # wake_display() is called on every play/pause; don't spam the bus
             return
         _cec_last = time.time()
         try:
-            _run([cec, "-s", "-d", "1"], input=b"on 0\nas\n",
-                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25)
+            if cec:
+                for seq in (b"on 0\nas\n", b"tx 4F:82:10:00\n"):
+                    _run([cec, "-s", "-d", "1"], input=seq,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+            if cec_ctl:
+                for cmd in (
+                    [cec_ctl, "--playback", "-S"],
+                    [cec_ctl, "--to", "0", "--image-view-on"],
+                    [cec_ctl, "--to", "0", "--active-source", "phys-addr=1.0.0.0"],
+                ):
+                    _run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
         except Exception as e:
             print(f"CEC wake failed: {e}")
 
@@ -180,13 +299,15 @@ def cec_wake_tv():
 
 def wake_display():
     """
-    Wake the display and keep the video signal active.
-    The HDMI clock coming back is what makes a TV with Quick Start / auto input detect
-    switch to this machine's port. On Linux/Pi we also ask the TV directly over HDMI-CEC.
+    Wake the display and try multiple input-swap / display-wake commands so the TV
+    switches to or wakes on this machine's port across macOS, Windows, and Linux/Pi.
     """
     try:
         if IS_MAC:
             _run(["caffeinate", "-u", "-t", "4"])
+            m1ddc = shutil.which("m1ddc")
+            if m1ddc:
+                _run([m1ddc, "set", "power", "1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif IS_WINDOWS:
             import ctypes
 
@@ -198,6 +319,12 @@ def wake_display():
             ES_DISPLAY_REQUIRED = 0x00000002
             kernel32.SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
 
+            # Ask Windows to power on connected monitors (HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, -1)
+            try:
+                user32.SendMessageW(0xFFFF, 0x0112, 0xF170, -1)
+            except Exception:
+                pass
+
             # A synthetic 1px wiggle is what actually brings a blanked display back
             MOUSEEVENTF_MOVE = 0x0001
             user32.mouse_event(MOUSEEVENTF_MOVE, 1, 0, 0, 0)
@@ -207,15 +334,24 @@ def wake_display():
             # CEC can take several seconds, so never block the cast request on it
             threading.Thread(target=cec_wake_tv, daemon=True).start()
 
+            if shutil.which("vcgencmd"):
+                _run(["vcgencmd", "display_power", "1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wlr-randr"):
                 out = _run(["wlr-randr"], capture_output=True, text=True).stdout or ""
                 for line in out.splitlines():
                     if line and not line[0].isspace():  # output names are the unindented lines
                         _run(["wlr-randr", "--output", line.split()[0], "--on"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if os.environ.get("DISPLAY") and shutil.which("xset"):
-                _run(["xset", "dpms", "force", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                _run(["xset", "s", "reset"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if os.environ.get("DISPLAY"):
+                if shutil.which("xrandr"):
+                    out = _run(["xrandr", "--query"], capture_output=True, text=True).stdout or ""
+                    for line in out.splitlines():
+                        if " connected" in line:
+                            _run(["xrandr", "--output", line.split()[0], "--auto"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if shutil.which("xset"):
+                    _run(["xset", "dpms", "force", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    _run(["xset", "s", "reset"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as e:
         print(f"Error waking display: {e}")
 
@@ -282,8 +418,49 @@ class KeepAwake:
 
 # --- Kiosk window management -------------------------------------------------
 
+def _collect_pids_for_marker(marker):
+    """Return all PIDs matching `marker` plus their descendant child PIDs (POSIX)."""
+    try:
+        out = subprocess.run(
+            ["ps", "-axo", "pid=,ppid=,command="],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        ).stdout or ""
+    except Exception:
+        return []
+
+    children = {}
+    roots = []
+    self_pid = os.getpid()
+    for line in out.splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) < 3:
+            continue
+        try:
+            pid = int(parts[0])
+            ppid = int(parts[1])
+        except ValueError:
+            continue
+        if pid == self_pid:
+            continue
+        children.setdefault(ppid, []).append(pid)
+        if marker in parts[2]:
+            roots.append(pid)
+
+    seen = set()
+    stack = list(roots)
+    while stack:
+        cur = stack.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        stack.extend(children.get(cur, []))
+    return sorted(seen)
+
+
 def kill_kiosk(profile_dir):
-    """Terminate only the dedicated kiosk Brave instance, never the user's normal browser."""
+    """Terminate only the dedicated kiosk Brave instance (and its helpers), never the user's normal browser."""
     if IS_WINDOWS:
         marker = os.path.basename(profile_dir.rstrip("\\/")).replace("'", "''")
         _ps(
@@ -291,8 +468,29 @@ def kill_kiosk(profile_dir):
             f"Where-Object {{ $_.CommandLine -like '*{marker}*' }} | "
             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
         )
+        time.sleep(0.3)
     else:
+        pids = _collect_pids_for_marker(profile_dir)
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
         _run(["pkill", "-9", "-f", profile_dir])
+
+        # Wait for all Brave / Widevine CDM / audio helper processes to fully exit
+        # so no audio lingers and SingletonLock is never contested by a dying process.
+        deadline = time.time() + 1.5
+        while time.time() < deadline:
+            remaining = _collect_pids_for_marker(profile_dir)
+            if not remaining:
+                break
+            for pid in remaining:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            time.sleep(0.05)
 
     # Remove stale Chromium singleton locks left behind by `pkill -9` or background browser updates
     for lock_name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
@@ -302,6 +500,200 @@ def kill_kiosk(profile_dir):
                 os.unlink(lock_path)
         except OSError:
             pass
+
+
+# --- Audio & Display TV-Swap Detection ---------------------------------------
+
+_MAC_FRAMEWORKS = None
+
+
+def _get_mac_frameworks():
+    global _MAC_FRAMEWORKS
+    if _MAC_FRAMEWORKS is not None:
+        return _MAC_FRAMEWORKS
+    if not IS_MAC:
+        _MAC_FRAMEWORKS = False
+        return False
+    try:
+        import ctypes
+        import struct
+
+        ca = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+        cf = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        cg = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+
+        cf.CFStringGetCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]
+        cf.CFStringGetCString.restype = ctypes.c_bool
+        cf.CFRelease.argtypes = [ctypes.c_void_p]
+
+        cg.CGGetOnlineDisplayList.argtypes = [
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        cg.CGGetOnlineDisplayList.restype = ctypes.c_int32
+        cg.CGDisplayIsBuiltin.argtypes = [ctypes.c_uint32]
+        cg.CGDisplayIsBuiltin.restype = ctypes.c_uint32
+        cg.CGDisplayIsAsleep.argtypes = [ctypes.c_uint32]
+        cg.CGDisplayIsAsleep.restype = ctypes.c_uint32
+        cg.CGDisplayIsActive.argtypes = [ctypes.c_uint32]
+        cg.CGDisplayIsActive.restype = ctypes.c_uint32
+
+        class AudioObjectPropertyAddress(ctypes.Structure):
+            _fields_ = [
+                ("mSelector", ctypes.c_uint32),
+                ("mScope", ctypes.c_uint32),
+                ("mElement", ctypes.c_uint32),
+            ]
+
+        def fourcc(s):
+            return struct.unpack(">I", s.encode("ascii"))[0]
+
+        _MAC_FRAMEWORKS = (ctypes, struct, ca, cf, cg, AudioObjectPropertyAddress, fourcc)
+    except Exception:
+        _MAC_FRAMEWORKS = False
+    return _MAC_FRAMEWORKS
+
+
+def get_audio_output_info():
+    """
+    Inspect the OS default audio output device (macOS CoreAudio).
+    Detects when macOS falls back to built-in laptop speakers (`bltn` + `ispk`) after TV HDMI disconnects.
+    """
+    fw = _get_mac_frameworks()
+    if not fw:
+        return {"supported": False}
+
+    ctypes, struct, ca, cf, _, Addr, fourcc = fw
+    try:
+        kSystem = 1
+        kGlobal = fourcc("glob")
+        kOutput = fourcc("outp")
+        kMain = 0
+
+        dev_id = ctypes.c_uint32(0)
+        sz = ctypes.c_uint32(ctypes.sizeof(dev_id))
+        err = ca.AudioObjectGetPropertyData(
+            kSystem, ctypes.byref(Addr(fourcc("dOut"), kGlobal, kMain)), 0, None, ctypes.byref(sz), ctypes.byref(dev_id)
+        )
+        if err != 0 or dev_id.value == 0:
+            return {"supported": False}
+
+        def _fourcc_prop(obj_id, sel, scope):
+            val = ctypes.c_uint32(0)
+            s = ctypes.c_uint32(ctypes.sizeof(val))
+            e = ca.AudioObjectGetPropertyData(obj_id, ctypes.byref(Addr(fourcc(sel), scope, kMain)), 0, None, ctypes.byref(s), ctypes.byref(val))
+            if e != 0:
+                return ""
+            return struct.pack(">I", val.value).decode("ascii", errors="replace")
+
+        transport = _fourcc_prop(dev_id.value, "tran", kGlobal)
+        data_source = _fourcc_prop(dev_id.value, "ssrc", kOutput)
+
+        name = ""
+        name_ref = ctypes.c_void_p()
+        sz_name = ctypes.c_uint32(ctypes.sizeof(name_ref))
+        if ca.AudioObjectGetPropertyData(
+            dev_id.value, ctypes.byref(Addr(fourcc("lnam"), kGlobal, kMain)), 0, None, ctypes.byref(sz_name), ctypes.byref(name_ref)
+        ) == 0 and name_ref.value:
+            buf = ctypes.create_string_buffer(256)
+            if cf.CFStringGetCString(name_ref, buf, 256, 0x08000100):
+                name = buf.value.decode("utf-8", errors="replace")
+            cf.CFRelease(name_ref)
+
+        # Check whether any non-builtin audio output device (e.g. HDMI/DisplayPort/Bluetooth/USB) is present
+        has_external_audio = False
+        sz_devs = ctypes.c_uint32(0)
+        addr_devs = Addr(fourcc("dev#"), kGlobal, kMain)
+        if ca.AudioObjectGetPropertyDataSize(kSystem, ctypes.byref(addr_devs), 0, None, ctypes.byref(sz_devs)) == 0 and sz_devs.value >= 4:
+            n = sz_devs.value // 4
+            devs = (ctypes.c_uint32 * n)()
+            if ca.AudioObjectGetPropertyData(kSystem, ctypes.byref(addr_devs), 0, None, ctypes.byref(sz_devs), devs) == 0:
+                for d in devs:
+                    sz_stm = ctypes.c_uint32(0)
+                    ca.AudioObjectGetPropertyDataSize(d, ctypes.byref(Addr(fourcc("stm#"), kOutput, kMain)), 0, None, ctypes.byref(sz_stm))
+                    if sz_stm.value // 4 > 0:
+                        tr = _fourcc_prop(d, "tran", kGlobal)
+                        if tr and tr != "bltn":
+                            has_external_audio = True
+                            break
+
+        # Built-in speakers: transport == 'bltn' and dataSource != 'hdpn' (headphones)
+        is_builtin_speaker = (transport == "bltn" and data_source != "hdpn")
+        return {
+            "supported": True,
+            "deviceId": int(dev_id.value),
+            "name": name,
+            "transport": transport,
+            "dataSource": data_source,
+            "isBuiltinSpeaker": is_builtin_speaker,
+            "hasExternalAudio": has_external_audio,
+        }
+    except Exception:
+        return {"supported": False}
+
+
+def get_display_state():
+    """Inspect online external displays (macOS CoreGraphics) to detect TV disconnect or sleep."""
+    fw = _get_mac_frameworks()
+    if not fw:
+        return {"supported": False}
+
+    ctypes, _, _, _, cg, _, _ = fw
+    try:
+        displays = (ctypes.c_uint32 * 16)()
+        count = ctypes.c_uint32(0)
+        if cg.CGGetOnlineDisplayList(16, displays, ctypes.byref(count)) != 0:
+            return {"supported": False}
+        ext_ids = []
+        ext_awake = False
+        for i in range(count.value):
+            d = displays[i]
+            if cg.CGDisplayIsBuiltin(d) == 0:
+                ext_ids.append(int(d))
+                if cg.CGDisplayIsAsleep(d) == 0 and cg.CGDisplayIsActive(d) != 0:
+                    ext_awake = True
+        return {
+            "supported": True,
+            "externalCount": len(ext_ids),
+            "externalAwake": ext_awake,
+            "externalIds": ext_ids,
+        }
+    except Exception:
+        return {"supported": False}
+
+
+def is_spotify_running():
+    """Return True if a librespot daemon process is currently running."""
+    if IS_WINDOWS:
+        return False
+    try:
+        res = subprocess.run(["pgrep", "-x", "librespot"], capture_output=True, timeout=1.5)
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def stop_spotify_if_active():
+    """
+    If managed librespot (Spotify Connect) is running, restart it cleanly so any active
+    playback session disconnects immediately without permanently killing the background daemon.
+    """
+    if IS_MAC:
+        if not is_spotify_running():
+            return False
+        chk = _run(["launchctl", "list", "com.glen.librespot"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if chk.returncode == 0:
+            _run(["pkill", "-TERM", "-x", "librespot"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+    elif IS_LINUX:
+        if not is_spotify_running():
+            return False
+        for svc in (["systemctl", "--user", "restart", "raspotify"], ["systemctl", "--user", "restart", "librespot"]):
+            res = _run(svc, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if res.returncode == 0:
+                return True
+    return False
 
 
 def park_cursor():

@@ -1,0 +1,16 @@
+name: Feature Request
+description: Suggest an improvement, new platform, or streaming workflow
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like BraveCast to do?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Use case / setup context
+      description: How are you running BraveCast (Mac/Pi/Windows, phone/extension, TV setup)?

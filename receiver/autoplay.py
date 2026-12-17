@@ -390,7 +390,16 @@ def innertube_next(video_id, exclude):
 class YouTubeAutopilot(threading.Thread):
     MAX_FAILED_ADVANCES = 5   # give up if this many "next" launches in a row never start playing
 
-    def __init__(self, cdp_port, is_youtube_running, on_player_state=None, pop_jam_next=None, has_jam_items=None, is_login_mode=None):
+    def __init__(
+        self,
+        cdp_port,
+        is_youtube_running,
+        on_player_state=None,
+        pop_jam_next=None,
+        has_jam_items=None,
+        is_login_mode=None,
+        should_allow_autoplay=None,
+    ):
         super().__init__(daemon=True)
         self.port = cdp_port
         self.is_youtube_running = is_youtube_running
@@ -398,11 +407,15 @@ class YouTubeAutopilot(threading.Thread):
         self.pop_jam_next = pop_jam_next
         self.has_jam_items = has_jam_items or (lambda: False)
         self.is_login_mode = is_login_mode or (lambda: False)
+        self.should_allow_autoplay = should_allow_autoplay or (lambda: True)
         self.enabled = os.environ.get("BRAVECAST_AUTOPLAY") != "0"
         self.auto_guest = os.environ.get("BRAVECAST_YT_GUEST") != "0"
 
         self._cdp = None
         self._target_id = None
+        self._state_lock = threading.Lock()
+        self._cast_epoch = 0
+        self._drop_requested = False
         self._skip = threading.Event()
         self._wake = threading.Event()
         self._next_video_override = None
@@ -426,6 +439,57 @@ class YouTubeAutopilot(threading.Thread):
     def skip(self):
         self._skip.set()
         self._wake.set()
+
+    def prepare_for_cast(self, video_id=None, is_youtube=True):
+        """
+        Reset autopilot tracking and mark a new cast epoch before bumping or stopping the kiosk
+        so stale CDP probes from the previous page can never overwrite the new state.
+        """
+        with self._state_lock:
+            self._cast_epoch += 1
+            self._drop_requested = True
+            self._skip.clear()
+            self._next_video_override = None
+            self._cmd_queue.clear()
+            self._played_current = False
+            self._max_t = 0.0
+            self._ended_since = None
+            self._idle_since = None
+            self._chooser_dismissed_at = 0.0
+            self._failed_advances = 0
+            self._last_advance = time.time()
+            if is_youtube and video_id:
+                self._current = video_id
+                self._pending_vid = video_id
+                if video_id not in self._history:
+                    self._history.append(video_id)
+            else:
+                self._current = None
+                self._pending_vid = None
+        self._wake.set()
+
+    def navigate_video(self, video_id):
+        """
+        Immediately navigate an existing YouTube TV tab to `video_id` over CDP.
+        Returns True if navigation succeeded, or False if caller should relaunch the kiosk.
+        """
+        if not video_id:
+            return False
+        self.prepare_for_cast(video_id=video_id, is_youtube=True)
+        try:
+            targets = [t for t in list_targets(self.port, timeout=1.5) if self._is_youtube_target(t)]
+            if not targets or not targets[0].get("webSocketDebuggerUrl"):
+                return False
+            c = CDPClient(targets[0]["webSocketDebuggerUrl"], timeout=3.0)
+            try:
+                c.call("Page.navigate", {"url": f"https://www.youtube.com/tv?v={video_id}"}, timeout=3.0)
+            finally:
+                c.close()
+            self._wake.set()
+            return True
+        except Exception as e:
+            print(f"[autoplay] direct CDP bump failed ({e}), will relaunch kiosk")
+            return False
 
     def play_video(self, video_id):
         """Immediately navigate the existing YouTube TV tab to `video_id` without killing Brave."""
@@ -613,7 +677,7 @@ class YouTubeAutopilot(threading.Thread):
             pass
         return None, None
 
-    def _tick_web_cinema(self, c):
+    def _tick_web_cinema(self, c, epoch=0):
         """Manage generic web streaming sites (e.g. ramoflix.com, movy.sx, primevideo, Twitch) in Brave Kiosk."""
         if self.is_login_mode():
             # Keep cursor visible and page untouched while user signs in inside the windowed Brave-Kiosk profile
@@ -666,7 +730,7 @@ class YouTubeAutopilot(threading.Thread):
             paused = bool(s_video.get("p"))
             ended = bool(s_video.get("e"))
 
-            if has_video and t < 1.0 and paused and (now - self._last_unpause > 3.0):
+            if has_video and t < 1.0 and paused and (now - self._last_unpause > 3.0) and self.should_allow_autoplay():
                 self._last_unpause = now
                 video_cdp.evaluate(f"(function(){{ var v = {self._PICK_VIDEO_JS}; if (v && v.paused) {{ v.muted = false; v.play().catch(function(){{}}); }} }})()")
 
@@ -674,7 +738,7 @@ class YouTubeAutopilot(threading.Thread):
                 if t >= 0.5:
                     self._played_current = True
                     self._last_watch = now
-                if self.on_player_state:
+                if self.on_player_state and epoch == self._cast_epoch and not self._drop_requested:
                     raw_title = (s.get("title") or s_video.get("title") or "Web Stream").strip()
                     self.on_player_state({
                         "state": "paused" if paused else "playing",
@@ -693,7 +757,7 @@ class YouTubeAutopilot(threading.Thread):
             cur_url = (s.get("u") or "").lower()
             is_amazon_url = "amazon." in cur_url or "primevideo." in cur_url
             is_finished = ended or (has_video and d > 30 and (d - t) <= 2.0 and paused)
-            if is_finished and (not is_amazon_url or d > 180):
+            if is_finished and (not is_amazon_url or d > 180) and self.should_allow_autoplay():
                 if self.has_jam_items() and self.pop_jam_next:
                     jam_item = self.pop_jam_next()
                     if jam_item and not jam_item.get("handled_externally") and jam_item.get("videoId"):
@@ -703,14 +767,24 @@ class YouTubeAutopilot(threading.Thread):
                 video_cdp.close()
 
     def _tick(self):
+        with self._state_lock:
+            if self._drop_requested:
+                self._drop()
+                self._drop_requested = False
+            epoch = self._cast_epoch
+
         c = self._connect()
         if not c:
             return
+        if epoch != self._cast_epoch or self._drop_requested:
+            return
         if not getattr(self, "_target_is_youtube", True):
-            self._tick_web_cinema(c)
+            self._tick_web_cinema(c, epoch=epoch)
             return
         self._run_queued_controls(c)
         s = json.loads(c.evaluate(PROBE_JS))
+        if epoch != self._cast_epoch or self._drop_requested:
+            return
         if s.get("cursorInjected"):
             try:
                 c.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1, "y": 1})
@@ -761,11 +835,11 @@ class YouTubeAutopilot(threading.Thread):
             self._idle_since = None
             if not paused:
                 self._last_watch = now
-            elif t < 1.5 and not on_chooser and (now - self._last_advance < 25 or self._pending_vid) and (now - self._last_unpause > 3.0):
+            elif t < 1.5 and not on_chooser and (now - self._last_advance < 25 or self._pending_vid) and (now - self._last_unpause > 3.0) and self.should_allow_autoplay():
                 self._last_unpause = now
                 c.evaluate("(function(){ var v = document.querySelector('video'); if (v && v.paused) v.play(); })()")
 
-        if self.on_player_state and has_video:
+        if self.on_player_state and has_video and epoch == self._cast_epoch and not self._drop_requested:
             title = (s.get("title") or "").strip()
             display_title = f"YouTube: {title}" if title and not title.lower().startswith("youtube") else (title or "YouTube on TV (Ad-Free)")
             self.on_player_state({
@@ -779,6 +853,12 @@ class YouTubeAutopilot(threading.Thread):
                     "source": "youtube",
                 },
             })
+
+        # Direct video bump always preempts account chooser or current playback
+        if self._next_video_override and self._skip.is_set():
+            self._skip.clear()
+            self._advance(c, "skip", s)
+            return
 
         # 1. Account chooser -> "Watch as guest" (it sits below the default "Add account" focus)
         if self.auto_guest and on_chooser:
@@ -810,6 +890,8 @@ class YouTubeAutopilot(threading.Thread):
             return
 
         # 2. Jam Queue + Autoplay safety net: either the video ended, or the page dropped back to home
+        if not self.should_allow_autoplay():
+            return
         has_jam = bool(self.has_jam_items())
         if (not self.enabled and not has_jam) or not self._current or now - self._last_advance <= (4 if has_jam else 10):
             return

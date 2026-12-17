@@ -72,7 +72,17 @@ if (-not $brave) {
         Write-Host "==> Installing Brave Browser via winget..."
         & winget install --id Brave.Brave -e --accept-package-agreements --accept-source-agreements
     } else {
-        Write-Warning "Brave not found. Install it from https://brave.com/download/ before casting."
+        Write-Host "==> winget not found; downloading Brave Browser installer directly..."
+        $tmpBrave = Join-Path $env:TEMP "BraveBrowserSetup.exe"
+        try {
+            $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq "Arm64") { "winarm64" } else { "winx64" }
+            Invoke-WebRequest -Uri "https://laptop-updates.brave.com/latest/$arch" -OutFile $tmpBrave -UseBasicParsing
+            Start-Process -FilePath $tmpBrave -ArgumentList "/silent", "/install" -Wait
+        } catch {
+            Write-Warning "Brave auto-install failed. Install it from https://brave.com/download/ before casting."
+        } finally {
+            Remove-Item $tmpBrave -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 

@@ -7,7 +7,7 @@
 set -euo pipefail
 
 GUI_MODE=0
-INSTALL_BRAVE=0
+INSTALL_BRAVE=1
 INSTALL_SPOTIFY=0
 TV_NAME="${BRAVECAST_NAME:-}"
 
@@ -15,6 +15,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --gui) GUI_MODE=1; shift ;;
     --install-brave) INSTALL_BRAVE=1; shift ;;
+    --no-install-brave) INSTALL_BRAVE=0; shift ;;
     --install-spotify) INSTALL_SPOTIFY=1; shift ;;
     --name) TV_NAME="${2:-}"; shift 2 ;;
     *) shift ;;
@@ -22,6 +23,26 @@ while [ $# -gt 0 ]; do
 done
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+
+# Ensure a working Python 3 runtime is available (macOS /usr/bin/python3 can be an uninitialized CLT stub)
+if ! python3 -c "import sys" >/dev/null 2>&1; then
+  echo "==> Python 3 not ready — attempting automatic install..."
+  if command -v brew >/dev/null 2>&1; then
+    brew install python@3.12 || true
+  else
+    TMP_PY_PKG="/tmp/python3-macos-universal.pkg"
+    curl -fL "https://www.python.org/ftp/python/3.12.8/python-3.12.8-macos11.pkg" -o "$TMP_PY_PKG" 2>/dev/null || true
+    if [ -s "$TMP_PY_PKG" ]; then
+      sudo installer -pkg "$TMP_PY_PKG" -target / 2>/dev/null || true
+      rm -f "$TMP_PY_PKG"
+    fi
+  fi
+  export PATH="/Library/Frameworks/Python.framework/Versions/3.12/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+fi
+python3 -c "import sys" >/dev/null 2>&1 || {
+  echo "❌ Python 3 is required. Install it from https://www.python.org/downloads/macos/ or run 'xcode-select --install'."
+  exit 1
+}
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC_RECEIVER="$REPO/receiver"

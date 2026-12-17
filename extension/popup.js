@@ -141,8 +141,8 @@ mBtnBack.addEventListener('click', () => sendControl('seek', 'back'));
 mBtnFwd.addEventListener('click', () => sendControl('seek', 'fwd'));
 mBtnStop.addEventListener('click', () => sendControl('stop'));
 
-// Cast action
-function castUrl(url, title, btnElement, mode = 'auto', defaultLabel = "🚀 Cast Now", extra = {}) {
+// Cast action (always bumps TV immediately)
+function castUrl(url, title, btnElement, mode = 'now', defaultLabel = "🚀 Cast to TV", extra = {}) {
   if (btnElement) {
     btnElement.textContent = "⏳ Sending...";
     btnElement.disabled = true;
@@ -161,9 +161,9 @@ function castUrl(url, title, btnElement, mode = 'auto', defaultLabel = "🚀 Cas
     body: JSON.stringify(payload)
   })
   .then(r => r.json())
-  .then(res => {
+  .then(() => {
     if (btnElement) {
-      btnElement.textContent = res.queued ? `✅ Queued (#${res.position})` : "✅ Playing!";
+      btnElement.textContent = "✅ Playing!";
       setTimeout(() => {
         btnElement.textContent = defaultLabel;
         btnElement.disabled = false;
@@ -225,10 +225,7 @@ function renderStreams() {
         </div>
         <div class="btn-row">
           <button class="btn-beam" data-url="${encodeURIComponent(stream.url)}" data-title="${encodeURIComponent(stream.title)}">
-            ➕ Jam Queue
-          </button>
-          <button class="btn-local btn-now" data-url="${encodeURIComponent(stream.url)}" data-title="${encodeURIComponent(stream.title)}">
-            🚀 Now
+            🚀 Cast to TV
           </button>
           <button class="btn-local" data-url="${encodeURIComponent(stream.url)}">
             Local
@@ -236,20 +233,10 @@ function renderStreams() {
         </div>
       `;
 
-      // Wire Jam button
+      // Wire 1-tap Cast (bumps TV immediately)
       const beamBtn = card.querySelector('.btn-beam');
       beamBtn.addEventListener('click', () => {
-        castUrl(stream.url, stream.title, beamBtn, 'queue', '➕ Jam Queue', {
-          referer: stream.referer || '',
-          pageUrl: stream.pageUrl || '',
-          streamType: stream.streamType || ''
-        });
-      });
-
-      // Wire Play Now button
-      const nowBtn = card.querySelector('.btn-now');
-      nowBtn.addEventListener('click', () => {
-        castUrl(stream.url, stream.title, nowBtn, 'now', '🚀 Now', {
+        castUrl(stream.url, stream.title, beamBtn, 'now', '🚀 Cast to TV', {
           referer: stream.referer || '',
           pageUrl: stream.pageUrl || '',
           streamType: stream.streamType || ''
@@ -257,7 +244,7 @@ function renderStreams() {
       });
 
       // Wire local player button
-      const localBtns = card.querySelectorAll('.btn-local:not(.btn-now)');
+      const localBtns = card.querySelectorAll('.btn-local');
       localBtns.forEach(localBtn => {
         localBtn.addEventListener('click', () => {
           chrome.tabs.create({ url: chrome.runtime.getURL(`player.html?url=${encodeURIComponent(stream.url)}`) });

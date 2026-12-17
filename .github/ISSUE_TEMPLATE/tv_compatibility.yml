@@ -1,0 +1,37 @@
+name: TV / HDMI / Audio Compatibility Report
+description: Report how a specific TV brand or HDMI setup behaves with wake, input switching, or audio fallback
+title: "[TV Compat]: "
+labels: ["compatibility"]
+body:
+  - type: input
+    id: tv_model
+    attributes:
+      label: TV Brand & Model
+      placeholder: "e.g. Vizio P55-F1, LG C3, Samsung QN90"
+    validations:
+      required: true
+  - type: dropdown
+    id: host_os
+    attributes:
+      label: Receiver Machine OS
+      options:
+        - macOS (MacBook / Mac mini)
+        - Raspberry Pi (HDMI-CEC)
+        - Linux PC
+        - Windows 10 / 11
+    validations:
+      required: true
+  - type: checkboxes
+    id: behaviors
+    attributes:
+      label: Observed Behavior
+      options:
+        - label: TV wakes up on cast
+        - label: TV switches HDMI input automatically on cast
+        - label: Audio stops cleanly when swapping TV inputs
+        - label: Audio leaks from laptop speakers after swapping TV inputs
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional Details
+      description: Share any TV settings (Quick Start, Anynet+, Simplink, BRAVIA Sync) or cable/adapter details.

@@ -8,11 +8,12 @@
 # Run as your normal user (it uses sudo where needed), NOT as root.
 set -euo pipefail
 
-INSTALL_BRAVE=0
+INSTALL_BRAVE=1
 AUTOLOGIN=0
 for arg in "$@"; do
   case "$arg" in
     --install-brave) INSTALL_BRAVE=1 ;;
+    --no-install-brave) INSTALL_BRAVE=0 ;;
     --autologin) AUTOLOGIN=1 ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
@@ -42,7 +43,7 @@ if command -v apt-get >/dev/null 2>&1; then
   #   python3, curl   : the receiver itself
   #   cec-utils       : HDMI-CEC (wake TV + switch its input) - Raspberry Pi has real CEC hardware
   #   x11-xserver-utils / xdotool / wlr-randr : wake the screen and focus the window (X11 / Wayland)
-  for pkg in python3 curl cec-utils x11-xserver-utils xdotool wlr-randr; do
+  for pkg in python3 curl cec-utils v4l-utils x11-xserver-utils xdotool wlr-randr; do
     sudo apt-get install -y -qq "$pkg" >/dev/null 2>&1 && echo "   ok   $pkg" || echo "   skip $pkg (not available)"
   done
 else

@@ -1,0 +1,38 @@
+name: Bug Report
+description: Report a crash, casting failure, or unexpected behavior in BraveCast
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Run `python3 receiver/doctor.py` (or visit `http://<tv-ip>:8099/api/doctor`) if you can, and paste the output below.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS
+        - Windows 10 / 11
+        - Raspberry Pi OS (64-bit)
+        - Linux (Debian / Ubuntu / Other)
+    validations:
+      required: true
+  - type: input
+    id: python_brave
+    attributes:
+      label: Python & Brave versions
+      placeholder: "e.g. Python 3.12, Brave 1.x"
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe what you tried to cast (YouTube app, Web Remote, extension, Spotify) and what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Doctor / Logs output
+      description: Output from `python3 receiver/doctor.py` or `~/Library/Logs/bravecast_err.log` / `journalctl --user -u bravecast`.
+      render: text

@@ -486,7 +486,7 @@
         ? (stream.proxyUrl || (`/api/proxy?url=${encodeURIComponent(rawUrl)}` + (stream.referer ? `&referer=${encodeURIComponent(stream.referer)}` : '')))
         : rawUrl;
       const title = stream.title || "Video Stream";
-      const sub = stream.addedBy ? `Queued by ${stream.addedBy} • BraveCast Jam` : "StreamCaster Receiver";
+      const sub = stream.addedBy ? `Cast by ${stream.addedBy} • BraveCast` : "BraveCast Receiver";
 
       showOsd(`Now Playing: ${title}`, sub);
       ambientScreen.classList.add('hidden-screen');
@@ -609,7 +609,7 @@
 
     // Server-Sent Events listener for real-time control
     function initSSE() {
-      const evtSource = new EventSource('/api/events');
+      const evtSource = new EventSource('/api/events?role=receiver');
 
       evtSource.addEventListener('INIT', (e) => {
         try {

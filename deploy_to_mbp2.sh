@@ -23,6 +23,15 @@ echo "✅ Connected via $REMOTE_HOST"
 echo "📦 Syncing BraveCast Receiver to Glen's MacBook (2)..."
 ssh -o BatchMode=yes "$REMOTE_HOST" "mkdir -p ~/Documents/StreamCaster/server ~/Library/LaunchAgents"
 rsync -avz "$LOCAL_DIR/receiver/" "$REMOTE_HOST:~/Documents/StreamCaster/server/"
+rsync -avz --exclude='.version' --exclude='__pycache__/' "$LOCAL_DIR/receiver/" "$REMOTE_HOST:~/Documents/StreamCaster/server/"
+
+# Pin remote .version to current git HEAD so OTA auto-update doesn't clobber local dev deploys
+HEAD_SHA="$(git -C "$LOCAL_DIR" rev-parse HEAD 2>/dev/null || true)"
+if [ -n "$HEAD_SHA" ]; then
+  SHORT_SHA="${HEAD_SHA:0:7}"
+  NOW_TS="$(date +%s)"
+  ssh -o BatchMode=yes "$REMOTE_HOST" "printf '{\"sha\": \"%s\", \"shortSha\": \"%s\", \"message\": \"dev-deploy\", \"updatedAt\": %s}' '$HEAD_SHA' '$SHORT_SHA' '$NOW_TS' > ~/Documents/StreamCaster/server/.version"
+fi
 
 echo "⚙️ Configuring auto-start LaunchAgents..."
 ssh -o BatchMode=yes "$REMOTE_HOST" '

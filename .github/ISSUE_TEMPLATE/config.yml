@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions, Setup Help & TV Tips (GitHub Discussions)
+    url: https://github.com/haa-gg/BraveCast/discussions
+    about: Ask setup questions, share TV/hardware setups, or discuss ideas with other users.

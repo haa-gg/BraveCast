@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""
+Cross-platform QA suite simulating messy user devices for BraveCast:
+- Port collisions (dynamic HTTP port & CDP port swapping)
+- Missing / corrupt Brave-Kiosk Local State & stale Chromium SingletonLocks
+- Missing Brave Browser auto-install & override resolution
+- Multi-command HDMI-CEC wake fallback (cec-client + cec-ctl)
+- TV input swap / built-in speaker audio guard (TvSwapGuard)
+- Aggressive cross-platform bump transitions & phone SSE isolation
+- OTA updater resilience against corrupt archives & broken Python syntax
+"""
+
+import io
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from http.server import ThreadingHTTPServer
+from unittest import mock
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RECEIVER_DIR = os.path.join(REPO_ROOT, "receiver")
+if RECEIVER_DIR not in sys.path:
+    sys.path.insert(0, RECEIVER_DIR)
+
+import platform_support as ps
+import server as srv
+import updater
+
+
+class TestDynamicPorts(unittest.TestCase):
+    def test_find_free_port_skips_busy_port(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as busy:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen(1)
+            busy_port = busy.getsockname()[1]
+            chosen = srv.find_free_port(busy_port, host="127.0.0.1", span=10)
+            self.assertNotEqual(chosen, busy_port)
+            self.assertGreater(chosen, 0)
+
+    def test_bind_http_server_swaps_when_busy(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as busy:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen(1)
+            busy_port = busy.getsockname()[1]
+
+            with self.assertRaises(OSError):
+                srv.bind_http_server("127.0.0.1", busy_port, srv.BraveCastHandler, strict=True)
+
+            httpd, actual_port = srv.bind_http_server("127.0.0.1", busy_port, srv.BraveCastHandler, strict=False, span=10)
+            try:
+                self.assertNotEqual(actual_port, busy_port)
+                self.assertEqual(httpd.server_address[1], actual_port)
+            finally:
+                httpd.server_close()
+
+
+class TestMessyProfilesAndBrowser(unittest.TestCase):
+    def test_ensure_widevine_opted_in_handles_corrupt_local_state(self):
+        tmp = tempfile.mkdtemp(prefix="bc_widevine_")
+        try:
+            ls_path = os.path.join(tmp, "Local State")
+            with open(ls_path, "w", encoding="utf-8") as f:
+                f.write("{corrupt json!!!")
+            srv.ensure_widevine_opted_in(tmp)
+            with open(ls_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            self.assertTrue(data["brave"]["widevine_opted_in"])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_kill_kiosk_removes_stale_locks_and_reaps_posix_process(self):
+        tmp = tempfile.mkdtemp(prefix="bc_locks_")
+        try:
+            for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
+                    f.write("stale")
+
+            if not ps.IS_WINDOWS:
+                proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", tmp])
+                time.sleep(0.15)
+                self.assertIsNone(proc.poll())
+                ps.kill_kiosk(tmp)
+                self.assertIsNotNone(proc.poll())
+            else:
+                with mock.patch.object(ps, "_ps"):
+                    ps.kill_kiosk(tmp)
+
+            for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+                self.assertFalse(os.path.exists(os.path.join(tmp, name)))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_ensure_browser_respects_override_and_install_fallback(self):
+        tmp = tempfile.mkdtemp(prefix="bc_browser_")
+        try:
+            fake_bin = os.path.join(tmp, "brave-test")
+            with open(fake_bin, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\n")
+            with mock.patch.dict(os.environ, {"BRAVECAST_BROWSER": fake_bin}):
+                self.assertTrue(ps.browser_exists())
+                self.assertEqual(ps.ensure_browser(auto_install=True), fake_bin)
+
+            missing_bin = os.path.join(tmp, "missing-brave")
+            with mock.patch.dict(os.environ, {"BRAVECAST_BROWSER": missing_bin}):
+                self.assertFalse(ps.browser_exists(missing_bin))
+                self.assertEqual(ps.ensure_browser(auto_install=False), missing_bin)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestMultiCecAndTvGuard(unittest.TestCase):
+    def test_cec_wake_tv_tries_cec_client_and_cec_ctl(self):
+        ps._cec_last = 0.0
+        calls = []
+
+        def fake_which(name):
+            if name in ("cec-client", "cec-ctl"):
+                return f"/usr/bin/{name}"
+            return None
+
+        def fake_run(cmd, **kwargs):
+            calls.append((cmd, kwargs.get("input")))
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with mock.patch.object(shutil, "which", side_effect=fake_which), \
+             mock.patch.object(ps, "_run", side_effect=fake_run), \
+             mock.patch.dict(os.environ, {"BRAVECAST_CEC": "1"}):
+            ps.cec_wake_tv()
+
+        cec_client_seqs = [inp for cmd, inp in calls if cmd[0].endswith("cec-client")]
+        cec_ctl_cmds = [cmd for cmd, _ in calls if cmd[0].endswith("cec-ctl")]
+        self.assertGreaterEqual(len(cec_client_seqs), 2)
+        self.assertGreaterEqual(len(cec_ctl_cmds), 3)
+
+    def test_tv_swap_guard_state_machine(self):
+        hdmi = {"supported": True, "isBuiltinSpeaker": False, "name": "TV HDMI", "transport": "hdmi"}
+        builtin = {"supported": True, "isBuiltinSpeaker": True, "name": "Built-in Speakers", "transport": "bltn"}
+        headphones = {"supported": True, "isBuiltinSpeaker": False, "name": "Headphones", "transport": "bltn"}
+        tv_awake = {"supported": True, "externalCount": 1, "externalAwake": True}
+        tv_asleep = {"supported": True, "externalCount": 1, "externalAwake": False}
+        no_tv = {"supported": True, "externalCount": 0, "externalAwake": False}
+
+        g = srv.TvSwapGuard()
+        reason, clr = g.evaluate(hdmi, tv_awake, media_active=True, login_mode=False, within_wake_grace=False)
+        self.assertIsNone(reason)
+        self.assertTrue(clr)
+        reason, _ = g.evaluate(builtin, tv_awake, media_active=True, login_mode=False, within_wake_grace=True)
+        self.assertIsNotNone(reason)
+        self.assertIn("fell back", reason)
+
+        g2 = srv.TvSwapGuard()
+        g2.evaluate(hdmi, tv_awake, media_active=True, login_mode=False, within_wake_grace=False)
+        reason, _ = g2.evaluate(hdmi, tv_asleep, media_active=True, login_mode=False, within_wake_grace=False)
+        self.assertIsNotNone(reason)
+        self.assertIn("asleep", reason)
+
+        g3 = srv.TvSwapGuard()
+        reason, _ = g3.evaluate(headphones, no_tv, media_active=True, login_mode=False, within_wake_grace=False)
+        self.assertIsNone(reason)
+
+        g4 = srv.TvSwapGuard()
+        reason, _ = g4.evaluate(builtin, no_tv, media_active=True, login_mode=False, within_wake_grace=False)
+        self.assertIsNone(reason)
+
+
+class TestBumpAndServerEndpoints(unittest.TestCase):
+    def test_aggressive_bump_and_sse_isolation(self):
+        launched = []
+        wakes = []
+        kiosk_kills = []
+        spotify_stops = []
+        cinema_alive = [False]
+        yt_alive = [False]
+        navigated = []
+
+        def fake_launch(url, is_youtube=True, kiosk=True, wake=True):
+            if wake:
+                srv._last_wake_at = time.time()
+                wakes.append(time.time())
+            kiosk_kills.append(srv.KIOSK_DIR)
+            launched.append({"url": url, "is_youtube": is_youtube, "kiosk": kiosk, "wake": wake})
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.BraveCastHandler)
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        base = f"http://127.0.0.1:{port}"
+
+        def post(path, body, is_json=True):
+            raw = json.dumps(body).encode() if is_json else body.encode()
+            headers = {"Content-Type": "application/json"} if is_json else {"Content-Type": "application/x-www-form-urlencoded"}
+            req = urllib.request.Request(base + path, data=raw, headers=headers, method="POST")
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, r.read().decode("utf-8", "replace")
+
+        def get_json(path):
+            with urllib.request.urlopen(base + path, timeout=5) as r:
+                return json.loads(r.read().decode("utf-8"))
+
+        try:
+            with mock.patch.object(srv, "launch_brave_kiosk", side_effect=fake_launch), \
+                 mock.patch.object(srv, "wake_tv_and_screen", side_effect=lambda: wakes.append(time.time())), \
+                 mock.patch.object(ps, "activate_kiosk", lambda d=None: None), \
+                 mock.patch.object(ps, "kill_kiosk", side_effect=lambda d: kiosk_kills.append(d)), \
+                 mock.patch.object(ps, "stop_spotify_if_active", side_effect=lambda: (spotify_stops.append(time.time()) or True)), \
+                 mock.patch.object(srv.autopilot, "web_cinema_alive", side_effect=lambda: cinema_alive[0]), \
+                 mock.patch.object(srv.autopilot, "page_alive", side_effect=lambda: yt_alive[0]), \
+                 mock.patch.object(srv.autopilot, "navigate_video", side_effect=lambda vid: (navigated.append(vid) or True)):
+
+                # Prime Video -> YouTube bump even if legacy mode='queue'
+                cinema_alive[0] = True
+                post("/api/amazon", {"url": "https://www.amazon.com/gp/video/detail/B001234567"})
+                _, body = post("/api/cast", {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "mode": "queue"})
+                res = json.loads(body)
+                self.assertFalse(res["queued"])
+                self.assertEqual(launched[-1]["url"], "https://www.youtube.com/tv?v=dQw4w9WgXcQ")
+                self.assertTrue(launched[-1]["is_youtube"])
+
+                # YouTube -> Phone DIAL video bump
+                yt_alive[0] = True
+                cinema_alive[0] = False
+                code, _ = post("/apps/YouTube", "v=jNQXAC9IVRw", is_json=False)
+                self.assertEqual(code, 201)
+                self.assertEqual(navigated[-1], "jNQXAC9IVRw")
+
+                # Prime Video -> Phone DIAL pairingCode bump
+                yt_alive[0] = False
+                cinema_alive[0] = True
+                before = len(launched)
+                code, _ = post("/apps/YouTube", "pairingCode=99887766", is_json=False)
+                self.assertEqual(code, 201)
+                self.assertEqual(len(launched), before + 1)
+                self.assertIn("pairingCode=99887766", launched[-1]["url"])
+
+                # Phone SSE clients don't spoof active /receiver
+                q_phone = srv.state_mgr.register_sse(is_receiver=False)
+                try:
+                    cinema_alive[0] = False
+                    before = len(launched)
+                    post("/api/cast", {"url": "https://cdn.example.com/live.m3u8", "title": "HLS"})
+                    self.assertEqual(len(launched), before + 1)
+                    self.assertTrue(launched[-1]["url"].endswith("/receiver"))
+                finally:
+                    srv.state_mgr.unregister_sse(q_phone)
+
+                # Quiet stop does NOT wake TV
+                wakes_before = len(wakes)
+                srv.stop_playback_quietly("HDMI audio dropped")
+                self.assertEqual(len(wakes), wakes_before)
+                st = get_json("/api/status")
+                self.assertEqual(st["state"], "idle")
+                self.assertTrue(st["audioGuard"]["blocked"])
+                self.assertFalse(srv.autopilot.should_allow_autoplay())
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+
+class TestUpdaterResilience(unittest.TestCase):
+    def test_apply_update_rejects_broken_python_syntax(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            bad_py = b"def broken(:\n    pass\n"
+            info = tarfile.TarInfo("BraveCast-main/receiver/server.py")
+            info.size = len(bad_py)
+            tf.addfile(info, io.BytesIO(bad_py))
+        tar_bytes = buf.getvalue()
+
+        class FakeResp:
+            def __init__(self, data):
+                self._data = data
+            def read(self):
+                return self._data
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        fake_status = {
+            "ok": True,
+            "updateAvailable": True,
+            "local": {"sha": "111", "shortSha": "111"},
+            "remote": {"sha": "222", "shortSha": "222", "message": "test"},
+        }
+        with mock.patch.object(updater, "check_for_update", return_value=fake_status), \
+             mock.patch.object(updater, "_is_git_dirty", return_value=False), \
+             mock.patch.object(urllib.request, "urlopen", return_value=FakeResp(tar_bytes)):
+            res = updater.apply_update(force=False)
+        self.assertFalse(res.get("updated"))
+        self.assertIn("error", res)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

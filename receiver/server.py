@@ -75,14 +75,20 @@ class ReceiverState:
             "muted": False,
             "lastUpdate": time.time(),
             "youtubeRunning": False,
-            "loginMode": False
+            "loginMode": False,
+            "audioGuard": {"blocked": False, "reason": ""},
         }
         self.sse_queues = []
+        self.receiver_sse_queues = []
         self.history = []
         self.jam_queue = []
         self.user_last_played_seq = {}
         self._seq_counter = 0
         self._priority_counter = 0
+
+    def clear_jam(self):
+        with self.lock:
+            self.jam_queue = []
 
     def _next_seq_locked(self):
         self._seq_counter += 1
@@ -223,14 +229,14 @@ class ReceiverState:
 
     def update_status(self, data):
         with self.lock:
-            for k in ("state", "currentTime", "duration", "volume", "muted", "youtubeRunning", "loginMode"):
+            for k in ("state", "currentTime", "duration", "volume", "muted", "youtubeRunning", "loginMode", "audioGuard"):
                 if k in data:
                     self.status[k] = data[k]
             if "stream" in data:
                 new_stream = data["stream"]
                 old_stream = self.status.get("stream")
                 if isinstance(new_stream, dict) and isinstance(old_stream, dict):
-                    # Preserve Jam metadata (addedBy, channel, thumbnail) when autopilot updates progress on the same item
+                    # Preserve metadata (addedBy, channel, thumbnail) when autopilot updates progress on the same item
                     if old_stream.get("url") == new_stream.get("url"):
                         for meta_k in ("addedBy", "channel", "thumbnail", "videoId"):
                             if meta_k in old_stream and meta_k not in new_stream:
@@ -253,22 +259,27 @@ class ReceiverState:
         with self.lock:
             return list(self.history)
 
-    def register_sse(self):
+    def register_sse(self, is_receiver=False):
         q = queue.Queue(maxsize=100)
         with self.lock:
             self.sse_queues.append(q)
+            if is_receiver:
+                self.receiver_sse_queues.append(q)
         return q
 
     def unregister_sse(self, q):
         with self.lock:
             if q in self.sse_queues:
                 self.sse_queues.remove(q)
+            if q in self.receiver_sse_queues:
+                self.receiver_sse_queues.remove(q)
 
-    def broadcast(self, event_type, payload):
+    def broadcast(self, event_type, payload, receivers_only=False):
         msg = f"event: {event_type}\ndata: {json.dumps(payload)}\n\n"
         with self.lock:
+            targets = self.receiver_sse_queues if receivers_only else self.sse_queues
             dead_queues = []
-            for q in self.sse_queues:
+            for q in targets:
                 try:
                     q.put_nowait(msg)
                 except queue.Full:
@@ -276,6 +287,8 @@ class ReceiverState:
             for dq in dead_queues:
                 if dq in self.sse_queues:
                     self.sse_queues.remove(dq)
+                if dq in self.receiver_sse_queues:
+                    self.receiver_sse_queues.remove(dq)
 
 state_mgr = ReceiverState()
 
@@ -325,8 +338,11 @@ def ensure_widevine_opted_in(profile_dir):
         local_state_path = os.path.join(profile_dir, "Local State")
         data = {}
         if os.path.exists(local_state_path):
-            with open(local_state_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            try:
+                with open(local_state_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception:
+                data = {}
             if not isinstance(data, dict):
                 data = {}
         brave_cfg = data.get("brave")
@@ -344,49 +360,100 @@ def ensure_widevine_opted_in(profile_dir):
         print(f"[widevine] could not update Local State: {e}")
 
 
-def launch_brave_kiosk(url, is_youtube=True, kiosk=True):
+_kiosk_lock = threading.RLock()
+_cast_generation = 0
+_last_cast_at = 0.0
+_last_wake_at = 0.0
+_tv_guard_blocked = False
+
+
+def find_free_port(preferred_port, host="127.0.0.1", span=15):
+    """Return `preferred_port` if free, else probe subsequent ports, falling back to an ephemeral port."""
+    for candidate in range(int(preferred_port), int(preferred_port) + span + 1):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind((host, candidate))
+                return candidate
+            except OSError:
+                continue
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((host, 0))
+        return s.getsockname()[1]
+
+
+def bind_http_server(host, preferred_port, handler_cls, strict=False, span=15):
+    """Bind `ThreadingHTTPServer` on `preferred_port`, dynamically swapping ports if already in use."""
+    ThreadingHTTPServer.allow_reuse_address = True
+    candidates = [int(preferred_port)]
+    if not strict:
+        candidates.extend(range(int(preferred_port) + 1, int(preferred_port) + span + 1))
+        candidates.append(0)
+
+    last_err = None
+    for port in candidates:
+        try:
+            server = ThreadingHTTPServer((host, port), handler_cls)
+            actual_port = server.server_address[1]
+            if actual_port != int(preferred_port):
+                print(f"⚠️ Port {preferred_port} in use — dynamically swapped to port {actual_port}")
+            return server, actual_port
+        except OSError as e:
+            last_err = e
+    raise last_err
+
+
+def launch_brave_kiosk(url, is_youtube=True, kiosk=True, wake=True):
     """Launch Brave in dedicated fullscreen kiosk mode (or normal windowed mode when kiosk=False for sign-in)."""
-    ps.ensure_display_env()
-    wake_tv_and_screen()
-    try:
-        # 1. Terminate any previous Kiosk instance so flags like --kiosk apply fresh
-        ps.kill_kiosk(KIOSK_DIR)
-        time.sleep(0.3)
-        if not is_youtube:
-            ensure_widevine_opted_in(KIOSK_DIR)
+    global _last_wake_at, CDP_PORT
+    with _kiosk_lock:
+        ps.ensure_display_env()
+        if wake:
+            _last_wake_at = time.time()
+            wake_tv_and_screen()
+        try:
+            # 1. Terminate any previous Kiosk instance (and wait for helpers to die) so flags apply fresh
+            ps.kill_kiosk(KIOSK_DIR)
+            if not is_youtube:
+                ensure_widevine_opted_in(KIOSK_DIR)
 
-        brave_bin = ps.find_browser()
-        cmd = [
-            brave_bin,
-            f"--user-data-dir={KIOSK_DIR}",
-            *(["--kiosk", "--start-fullscreen"] if kiosk else []),
-            "--start-maximized",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-infobars",
-            "--disable-session-crashed-bubble",
-            "--hide-crash-restore-bubble",
-            "--autoplay-policy=no-user-gesture-required",
-            "--disable-features=Translate",
-            "--overscroll-history-navigation=0",
-            *ps.extra_browser_flags(),
-            f"--remote-debugging-port={CDP_PORT}",
-            "--remote-debugging-address=127.0.0.1",
-            "--remote-allow-origins=*",
-            f"--app={url}" if kiosk else url
-        ]
-        if is_youtube:
-            cmd.append(f"--user-agent={SMART_TV_UA}")
+            brave_bin = ps.ensure_browser()
+            chosen_cdp = find_free_port(CDP_PORT, host="127.0.0.1")
+            if chosen_cdp != CDP_PORT:
+                print(f"⚠️ CDP port {CDP_PORT} in use — swapped to {chosen_cdp}")
+                CDP_PORT = chosen_cdp
+                autopilot.port = chosen_cdp
 
-        subprocess.Popen(cmd)
+            cmd = [
+                brave_bin,
+                f"--user-data-dir={KIOSK_DIR}",
+                *(["--kiosk", "--start-fullscreen"] if kiosk else []),
+                "--start-maximized",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-infobars",
+                "--disable-session-crashed-bubble",
+                "--hide-crash-restore-bubble",
+                "--autoplay-policy=no-user-gesture-required",
+                "--disable-features=Translate",
+                "--overscroll-history-navigation=0",
+                *ps.extra_browser_flags(),
+                f"--remote-debugging-port={CDP_PORT}",
+                "--remote-debugging-address=127.0.0.1",
+                "--remote-allow-origins=*",
+                f"--app={url}" if kiosk else url
+            ]
+            if is_youtube:
+                cmd.append(f"--user-agent={SMART_TV_UA}")
 
-        def activate_window():
-            time.sleep(0.6)
-            ps.activate_kiosk(KIOSK_DIR)
+            subprocess.Popen(cmd)
 
-        threading.Thread(target=activate_window, daemon=True).start()
-    except Exception as e:
-        print(f"Error launching Brave Kiosk: {e}")
+            def activate_window():
+                time.sleep(0.6)
+                ps.activate_kiosk(KIOSK_DIR)
+
+            threading.Thread(target=activate_window, daemon=True).start()
+        except Exception as e:
+            print(f"Error launching Brave Kiosk: {e}")
 
 
 MOVY_WATCH_PATH_RE = re.compile(r"^/(movie/\d+|tv/\d+(?:/\d+/\d+)?)/?$")
@@ -630,62 +697,80 @@ def build_stream_item(data):
 
 
 def play_stream_item(stream_info):
-    """Play a YouTube, Web Cinema page (e.g. ramoflix.com), or HLS/MP4 stream immediately."""
-    state_mgr.record_user_played(stream_info.get("addedBy"))
-    state_mgr.add_history(stream_info)
+    """
+    Aggressively bump whatever is currently on the TV (Prime Video, Movy.sx, YouTube,
+    HLS stream, Spotify, or windowed sign-in) straight to `stream_info`.
+    """
+    global _cast_generation, _last_cast_at, _last_wake_at, _tv_guard_blocked
+    with _kiosk_lock:
+        _cast_generation += 1
+        _last_cast_at = time.time()
+        _last_wake_at = _last_cast_at
+        _tv_guard_blocked = False
 
-    if stream_info.get("source") == "youtube" or stream_info.get("videoId"):
-        vid = stream_info["videoId"]
-        yt_url = f"https://www.youtube.com/tv?v={vid}"
-        was_login_mode = state_mgr.get_status().get("loginMode", False)
-        state_mgr.update_status({
-            "state": "playing",
-            "youtubeRunning": True,
-            "loginMode": False,
-            "stream": stream_info,
-            "currentTime": 0,
-        })
-        if autopilot.page_alive() and not was_login_mode:
-            wake_tv_and_screen()
-            ps.activate_kiosk(KIOSK_DIR)
-            autopilot.notify_video(vid)
-            autopilot.play_video(vid)
-        else:
-            autopilot.notify_video(vid)
-            launch_brave_kiosk(yt_url, is_youtube=True)
-    elif stream_info.get("source") == "webpage":
-        # Open the streaming site directly in Brave Kiosk (Shields block ads; CDP maximizes the video iframe)
-        state_mgr.update_status({
-            "state": "playing",
-            "youtubeRunning": False,
-            "loginMode": False,
-            "stream": stream_info,
-            "currentTime": 0,
-        })
-        launch_brave_kiosk(stream_info["url"], is_youtube=False)
-    else:
-        was_login_mode = state_mgr.get_status().get("loginMode", False)
-        state_mgr.update_status({
-            "state": "playing",
-            "youtubeRunning": False,
-            "loginMode": False,
-            "stream": stream_info,
-            "currentTime": 0,
-        })
-        has_active_receiver = (
-            not was_login_mode
-            and len(state_mgr.sse_queues) > 0
-            and not autopilot.page_alive()
-            and not autopilot.web_cinema_alive()
-        )
-        if not has_active_receiver:
-            launch_brave_kiosk(f"http://localhost:{PORT}/receiver", is_youtube=False)
-        else:
-            wake_tv_and_screen()
-            ps.activate_kiosk(KIOSK_DIR)
-        state_mgr.broadcast("LOAD", stream_info)
+        state_mgr.clear_jam()
+        state_mgr.record_user_played(stream_info.get("addedBy"))
+        state_mgr.add_history(stream_info)
+        if (state_mgr.get_status().get("stream") or {}).get("url") == "spotify":
+            ps.stop_spotify_if_active()
 
-    state_mgr.broadcast("JAM_UPDATE", state_mgr.get_jam_queue())
+        if stream_info.get("source") == "youtube" or stream_info.get("videoId"):
+            vid = stream_info["videoId"]
+            yt_url = f"https://www.youtube.com/tv?v={vid}"
+            was_login_mode = state_mgr.get_status().get("loginMode", False)
+            autopilot.prepare_for_cast(video_id=vid, is_youtube=True)
+            state_mgr.update_status({
+                "state": "playing",
+                "youtubeRunning": True,
+                "loginMode": False,
+                "stream": stream_info,
+                "currentTime": 0,
+                "audioGuard": {"blocked": False, "reason": ""},
+            })
+            if autopilot.page_alive() and not was_login_mode:
+                wake_tv_and_screen()
+                ps.activate_kiosk(KIOSK_DIR)
+                if not autopilot.navigate_video(vid):
+                    launch_brave_kiosk(yt_url, is_youtube=True)
+            else:
+                launch_brave_kiosk(yt_url, is_youtube=True)
+        elif stream_info.get("source") == "webpage":
+            # Open the streaming site directly in Brave Kiosk (kills YouTube/Prime/Movy cleanly first)
+            autopilot.prepare_for_cast(video_id=None, is_youtube=False)
+            state_mgr.update_status({
+                "state": "playing",
+                "youtubeRunning": False,
+                "loginMode": False,
+                "stream": stream_info,
+                "currentTime": 0,
+                "audioGuard": {"blocked": False, "reason": ""},
+            })
+            launch_brave_kiosk(stream_info["url"], is_youtube=False)
+        else:
+            was_login_mode = state_mgr.get_status().get("loginMode", False)
+            autopilot.prepare_for_cast(video_id=None, is_youtube=False)
+            state_mgr.update_status({
+                "state": "playing",
+                "youtubeRunning": False,
+                "loginMode": False,
+                "stream": stream_info,
+                "currentTime": 0,
+                "audioGuard": {"blocked": False, "reason": ""},
+            })
+            has_active_receiver = (
+                not was_login_mode
+                and len(state_mgr.receiver_sse_queues) > 0
+                and not autopilot.page_alive()
+                and not autopilot.web_cinema_alive()
+            )
+            if not has_active_receiver:
+                launch_brave_kiosk(f"http://localhost:{PORT}/receiver", is_youtube=False)
+            else:
+                wake_tv_and_screen()
+                ps.activate_kiosk(KIOSK_DIR)
+            state_mgr.broadcast("LOAD", stream_info, receivers_only=True)
+
+        state_mgr.broadcast("JAM_UPDATE", state_mgr.get_jam_queue())
 
 
 def is_anything_playing():
@@ -697,11 +782,120 @@ def is_anything_playing():
     if (
         st.get("state") == "playing"
         and not st.get("youtubeRunning")
-        and len(state_mgr.sse_queues) > 0
+        and len(state_mgr.receiver_sse_queues) > 0
         and (time.time() - st.get("lastUpdate", 0) < 15.0)
     ):
         return True
+    if st.get("state") == "playing" and (st.get("stream") or {}).get("url") == "spotify" and ps.is_spotify_running():
+        return True
     return False
+
+
+def stop_playback_quietly(reason="TV input swapped"):
+    """
+    Silence Brave Kiosk and Spotify Connect without waking the display or stealing the TV input back.
+    """
+    global _tv_guard_blocked
+    with _kiosk_lock:
+        _tv_guard_blocked = True
+        print(f"🔇 [tv-guard] Stopping playback quietly: {reason}")
+        autopilot.prepare_for_cast(video_id=None, is_youtube=False)
+        state_mgr.broadcast("CONTROL", {"action": "stop", "value": None}, receivers_only=True)
+        ps.kill_kiosk(KIOSK_DIR)
+        ps.stop_spotify_if_active()
+        state_mgr.update_status({
+            "state": "idle",
+            "youtubeRunning": False,
+            "loginMode": False,
+            "stream": None,
+            "currentTime": 0,
+            "duration": 0,
+            "audioGuard": {"blocked": True, "reason": reason},
+        })
+
+
+class TvSwapGuard:
+    """
+    Stateful detector for TV input swaps and HDMI audio disconnects so the laptop
+    never keeps playing audio out of built-in speakers after the TV switches away.
+    """
+
+    def __init__(self):
+        self.saw_external_audio = False
+        self.prev_external_audio = False
+        self.prev_external_present = False
+        self.prev_external_awake = False
+
+    def evaluate(self, audio, disp, media_active, login_mode, within_wake_grace):
+        audio_ok = bool(audio.get("supported"))
+        disp_ok = bool(disp.get("supported"))
+
+        cur_is_builtin = bool(audio.get("isBuiltinSpeaker")) if audio_ok else False
+        cur_external_audio = bool(audio_ok and not cur_is_builtin)
+        cur_ext_present = bool(disp_ok and disp.get("externalCount", 0) > 0)
+        cur_ext_awake = bool(disp_ok and disp.get("externalAwake"))
+
+        clear_block = False
+        if cur_external_audio:
+            self.saw_external_audio = True
+            clear_block = True
+
+        stop_reason = None
+        if media_active and not login_mode:
+            if audio_ok and cur_is_builtin and self.prev_external_audio:
+                stop_reason = f"Audio output fell back to {audio.get('name') or 'built-in speakers'}"
+            elif disp_ok and not within_wake_grace:
+                if self.prev_external_awake and not cur_ext_awake:
+                    stop_reason = "External TV display went asleep or disconnected"
+                elif self.prev_external_present and not cur_ext_present:
+                    stop_reason = "External TV display disconnected"
+                elif cur_ext_present and not cur_ext_awake:
+                    stop_reason = "External TV display is asleep"
+                elif audio_ok and cur_ext_present and self.saw_external_audio and cur_is_builtin:
+                    stop_reason = "HDMI audio unavailable; refusing built-in laptop speakers"
+
+        if audio_ok:
+            self.prev_external_audio = cur_external_audio
+        if disp_ok:
+            self.prev_external_present = cur_ext_present
+            self.prev_external_awake = cur_ext_awake
+
+        return stop_reason, clear_block
+
+
+_tv_guard = TvSwapGuard()
+
+
+def _tv_swap_guard_loop():
+    """Poll audio output & external display state and stop playback quietly on TV input swap."""
+    global _tv_guard_blocked
+    if os.environ.get("BRAVECAST_TV_AUDIO_GUARD") == "0":
+        return
+
+    while True:
+        try:
+            audio = ps.get_audio_output_info()
+            disp = ps.get_display_state()
+            media_active = (
+                is_anything_playing()
+                or autopilot.page_alive()
+                or autopilot.web_cinema_alive()
+            )
+            within_wake_grace = (time.time() - max(_last_cast_at, _last_wake_at)) < 12.0
+            login_mode = bool(state_mgr.get_status().get("loginMode"))
+
+            stop_reason, clear_block = _tv_guard.evaluate(
+                audio, disp, media_active=media_active, login_mode=login_mode, within_wake_grace=within_wake_grace
+            )
+            if clear_block and _tv_guard_blocked:
+                _tv_guard_blocked = False
+                state_mgr.update_status({"audioGuard": {"blocked": False, "reason": ""}})
+            if stop_reason:
+                stop_playback_quietly(stop_reason)
+        except Exception as e:
+            print(f"[tv-guard] warning: {e}")
+
+        time.sleep(1.5)
 
 
 def handle_autopilot_jam_pop():
@@ -729,6 +923,7 @@ autopilot = YouTubeAutopilot(
     pop_jam_next=handle_autopilot_jam_pop,
     has_jam_items=state_mgr.has_jam_items,
     is_login_mode=lambda: state_mgr.get_status().get("loginMode", False),
+    should_allow_autoplay=lambda: not _tv_guard_blocked,
 )
 
 
@@ -1047,6 +1242,8 @@ class BraveCastHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/events":
+            params = parse_qs(parsed.query)
+            is_receiver = (params.get("role") or [""])[0] == "receiver"
             self.send_response(200)
             self.send_cors_headers()
             self.send_header("Content-Type", "text/event-stream")
@@ -1054,7 +1251,7 @@ class BraveCastHandler(BaseHTTPRequestHandler):
             self.send_header("Connection", "keep-alive")
             self.end_headers()
 
-            q = state_mgr.register_sse()
+            q = state_mgr.register_sse(is_receiver=is_receiver)
             init_msg = f"event: INIT\ndata: {json.dumps(state_mgr.get_status())}\n\n"
             try:
                 self.wfile.write(init_msg.encode("utf-8"))
@@ -1091,6 +1288,7 @@ class BraveCastHandler(BaseHTTPRequestHandler):
         self.wfile.write(b"Not Found")
 
     def do_POST(self):
+        global _last_cast_at, _last_wake_at, _tv_guard_blocked
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -1115,21 +1313,23 @@ class BraveCastHandler(BaseHTTPRequestHandler):
             dial_vid = params["v"][0] if "v" in params else None
             if dial_vid:
                 item = build_stream_item({"videoId": dial_vid, "addedBy": "Phone (Cast)"})
-                if is_anything_playing():
-                    queued_item, pos = state_mgr.add_to_jam(item)
-                    state_mgr.broadcast("JAM_UPDATE", state_mgr.get_jam_queue())
-                    print(f"[jam] DIAL video queued at #{pos}: {queued_item.get('title')}")
-                else:
-                    play_stream_item(item)
-            else:
-                # Pairing request without a direct videoId: don't kill an actively playing session
-                if not is_anything_playing():
-                    launch_brave_kiosk(yt_url, is_youtube=True)
+                play_stream_item(item)
+            elif not autopilot.page_alive() or state_mgr.get_status().get("loginMode") or "pairingCode" in params:
+                with _kiosk_lock:
+                    _last_cast_at = time.time()
+                    _last_wake_at = _last_cast_at
+                    _tv_guard_blocked = False
+                    state_mgr.clear_jam()
+                    ps.stop_spotify_if_active()
+                    autopilot.prepare_for_cast(video_id=None, is_youtube=True)
                     state_mgr.update_status({
                         "state": "playing",
                         "youtubeRunning": True,
-                        "stream": {"url": yt_url, "title": "YouTube on TV (Ad-Free)", "source": "dial"}
+                        "loginMode": False,
+                        "stream": {"url": yt_url, "title": "YouTube on TV (Ad-Free)", "source": "dial"},
+                        "audioGuard": {"blocked": False, "reason": ""},
                     })
+                    launch_brave_kiosk(yt_url, is_youtube=True)
 
             self.send_response(201)
             self.send_cors_headers()
@@ -1140,18 +1340,26 @@ class BraveCastHandler(BaseHTTPRequestHandler):
 
         if path == "/api/youtube":
             url = "https://www.youtube.com/tv"
-            was_login = state_mgr.get_status().get("loginMode", False)
-            if not autopilot.page_alive() or was_login:
-                launch_brave_kiosk(url, is_youtube=True)
-            else:
-                wake_tv_and_screen()
-                ps.activate_kiosk(KIOSK_DIR)
-            state_mgr.update_status({
-                "state": "playing",
-                "youtubeRunning": True,
-                "loginMode": False,
-                "stream": {"url": url, "title": "YouTube on TV (Ad-Free)", "source": "youtube"}
-            })
+            with _kiosk_lock:
+                _last_cast_at = time.time()
+                _last_wake_at = _last_cast_at
+                _tv_guard_blocked = False
+                state_mgr.clear_jam()
+                ps.stop_spotify_if_active()
+                was_login = state_mgr.get_status().get("loginMode", False)
+                if not autopilot.page_alive() or was_login:
+                    autopilot.prepare_for_cast(video_id=None, is_youtube=True)
+                    launch_brave_kiosk(url, is_youtube=True)
+                else:
+                    wake_tv_and_screen()
+                    ps.activate_kiosk(KIOSK_DIR)
+                state_mgr.update_status({
+                    "state": "playing",
+                    "youtubeRunning": True,
+                    "loginMode": False,
+                    "stream": {"url": url, "title": "YouTube on TV (Ad-Free)", "source": "youtube"},
+                    "audioGuard": {"blocked": False, "reason": ""},
+                })
             self.send_json({"success": True, "message": "YouTube TV opened in Brave Kiosk"})
             return
 
@@ -1159,13 +1367,13 @@ class BraveCastHandler(BaseHTTPRequestHandler):
             data = self.read_json_body()
             raw_url = (data.get("url") or "https://www.movy.sx/").strip()
             url = normalize_movy_url(raw_url) or "https://www.movy.sx/"
-            launch_brave_kiosk(url, is_youtube=False)
-            state_mgr.update_status({
-                "state": "playing",
-                "youtubeRunning": False,
-                "loginMode": False,
-                "stream": {"url": url, "title": "Movy.sx", "source": "webpage"}
+            item = build_stream_item({
+                "url": url,
+                "title": (data.get("title") or "Movy.sx").strip(),
+                "source": "webpage",
+                "addedBy": data.get("addedBy") or "Remote",
             })
+            play_stream_item(item)
             self.send_json({"success": True, "message": "Movy.sx opened in Brave Kiosk"})
             return
 
@@ -1173,13 +1381,13 @@ class BraveCastHandler(BaseHTTPRequestHandler):
             data = self.read_json_body()
             raw_url = (data.get("url") or "https://www.amazon.com/gp/video/storefront").strip()
             url = normalize_amazon_url(raw_url) or "https://www.amazon.com/gp/video/storefront"
-            launch_brave_kiosk(url, is_youtube=False)
-            state_mgr.update_status({
-                "state": "playing",
-                "youtubeRunning": False,
-                "loginMode": False,
-                "stream": {"url": url, "title": "Amazon Prime Video", "source": "webpage"}
+            item = build_stream_item({
+                "url": url,
+                "title": (data.get("title") or "Amazon Prime Video").strip(),
+                "source": "webpage",
+                "addedBy": data.get("addedBy") or "Remote",
             })
+            play_stream_item(item)
             self.send_json({"success": True, "message": "Prime Video opened in Brave Kiosk"})
             return
 
@@ -1187,24 +1395,32 @@ class BraveCastHandler(BaseHTTPRequestHandler):
             data = self.read_json_body()
             raw_url = (data.get("url") or "https://www.amazon.com/gp/video/storefront").strip()
             url = raw_url if raw_url.startswith(("http://", "https://")) else "https://www.amazon.com/gp/video/storefront"
-            launch_brave_kiosk(url, is_youtube=False, kiosk=False)
-            state_mgr.update_status({
-                "state": "playing",
-                "youtubeRunning": False,
-                "loginMode": True,
-                "stream": {"url": url, "title": "Prime Video (Windowed Sign-In)", "source": "webpage"}
-            })
+            with _kiosk_lock:
+                _last_wake_at = time.time()
+                _tv_guard_blocked = False
+                ps.stop_spotify_if_active()
+                autopilot.prepare_for_cast(video_id=None, is_youtube=False)
+                launch_brave_kiosk(url, is_youtube=False, kiosk=False)
+                state_mgr.update_status({
+                    "state": "playing",
+                    "youtubeRunning": False,
+                    "loginMode": True,
+                    "stream": {"url": url, "title": "Prime Video (Windowed Sign-In)", "source": "webpage"},
+                    "audioGuard": {"blocked": False, "reason": ""},
+                })
             self.send_json({"success": True, "loginMode": True, "message": "Windowed Brave sign-in opened on TV"})
             return
 
         if path == "/api/kiosk/exit-login":
-            launch_brave_kiosk(f"http://localhost:{PORT}/receiver", is_youtube=False, kiosk=True)
-            state_mgr.update_status({
-                "state": "idle",
-                "youtubeRunning": False,
-                "loginMode": False,
-                "stream": None
-            })
+            with _kiosk_lock:
+                autopilot.prepare_for_cast(video_id=None, is_youtube=False)
+                launch_brave_kiosk(f"http://localhost:{PORT}/receiver", is_youtube=False, kiosk=True)
+                state_mgr.update_status({
+                    "state": "idle",
+                    "youtubeRunning": False,
+                    "loginMode": False,
+                    "stream": None
+                })
             self.send_json({"success": True, "loginMode": False, "message": "Returned to BraveCast Kiosk"})
             return
 
@@ -1216,44 +1432,14 @@ class BraveCastHandler(BaseHTTPRequestHandler):
                 self.send_json({"error": "No url or videoId provided"}, 400)
                 return
 
-            mode = (data.get("mode") or ("queue" if path == "/api/jam/add" else "auto")).strip().lower()
-            client_id = (data.get("clientId") or "").strip()
             stream_info = build_stream_item(data)
-
-            should_queue = False
-            if mode in ("queue", "next"):
-                # Even in "queue"/"next" mode, if nothing is playing and the queue is empty, start playing right away
-                if is_anything_playing() or state_mgr.has_jam_items():
-                    should_queue = True
-            elif mode == "auto":
-                if is_anything_playing() or state_mgr.has_jam_items():
-                    should_queue = True
-
-            if should_queue:
-                queued_item, pos = state_mgr.add_to_jam(
-                    stream_info,
-                    play_next=(mode == "next"),
-                    voter_id=client_id or stream_info.get("addedBy"),
-                )
-                queue_snapshot = state_mgr.get_jam_queue()
-                state_mgr.broadcast("JAM_UPDATE", queue_snapshot)
-                self.send_json({
-                    "success": True,
-                    "queued": True,
-                    "position": pos,
-                    "message": f"Added '{queued_item['title']}' to Jam (#{pos})",
-                    "stream": queued_item,
-                    "jamQueue": queue_snapshot,
-                })
-                return
-
             play_stream_item(stream_info)
             self.send_json({
                 "success": True,
                 "queued": False,
                 "message": f"Playing '{stream_info['title']}' on {FRIENDLY_NAME}",
                 "stream": stream_info,
-                "jamQueue": state_mgr.get_jam_queue(),
+                "jamQueue": [],
             })
             return
 
@@ -1311,18 +1497,23 @@ class BraveCastHandler(BaseHTTPRequestHandler):
                 return
 
             if action == "stop":
-                if autopilot.page_alive() or autopilot.web_cinema_alive() or state_mgr.get_status().get("loginMode"):
-                    launch_brave_kiosk(f"http://localhost:{PORT}/receiver", is_youtube=False)
-                state_mgr.update_status({"state": "idle", "youtubeRunning": False, "loginMode": False, "stream": None})
+                with _kiosk_lock:
+                    autopilot.prepare_for_cast(video_id=None, is_youtube=False)
+                    ps.stop_spotify_if_active()
+                    if autopilot.page_alive() or autopilot.web_cinema_alive() or state_mgr.get_status().get("loginMode"):
+                        launch_brave_kiosk(f"http://localhost:{PORT}/receiver", is_youtube=False, wake=False)
+                    state_mgr.update_status({"state": "idle", "youtubeRunning": False, "loginMode": False, "stream": None})
 
             if action in ("toggle", "play", "pause", "seek", "mute", "volume", "fullscreen"):
                 autopilot.control(action, value)
 
-            state_mgr.broadcast("CONTROL", {"action": action, "value": value})
+            state_mgr.broadcast("CONTROL", {"action": action, "value": value}, receivers_only=True)
             self.send_json({"success": True, "action": action, "value": value})
             return
 
         if path == "/api/wake":
+            _last_wake_at = time.time()
+            _tv_guard_blocked = False
             ps.wake_display()
             self.send_json({"success": True})
             return
@@ -1420,21 +1611,28 @@ def _maintenance_loop():
 
 
 def main():
-    global _HTTP_SERVER
+    global _HTTP_SERVER, PORT
+    strict_port = os.environ.get("BRAVECAST_PORT_STRICT") == "1"
+    server, PORT = bind_http_server(HOST, PORT, BraveCastHandler, strict=strict_port)
+    server.daemon_threads = True
+    _HTTP_SERVER = server
+
+    try:
+        with open(os.path.join(DIR_PATH, ".port"), "w", encoding="utf-8") as f:
+            f.write(str(PORT))
+    except OSError:
+        pass
+
     print(f"🚀 Starting BraveCast Receiver & DIAL Server on port {PORT}...")
     print(f"🏠 Local IP: {LOCAL_IP}")
     caffeinate_proc = start_caffeinate()
 
     threading.Thread(target=_maintenance_loop, daemon=True).start()
+    threading.Thread(target=_tv_swap_guard_loop, daemon=True).start()
     autopilot.start()
 
     ssdp_server = DialSsdpServer(LOCAL_IP, PORT)
     ssdp_server.start()
-
-    ThreadingHTTPServer.allow_reuse_address = True
-    server = ThreadingHTTPServer((HOST, PORT), BraveCastHandler)
-    server.daemon_threads = True
-    _HTTP_SERVER = server
 
     try:
         server.serve_forever()
