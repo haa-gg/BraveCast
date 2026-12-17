@@ -42,20 +42,54 @@ if ($Gui -and [string]::IsNullOrWhiteSpace($Name)) {
 }
 if ([string]::IsNullOrWhiteSpace($Name)) { $Name = "Living Room TV (PC)" }
 
-# 2. Check / Auto-install Python 3 via winget if missing
-$py = Get-Command pythonw.exe -ErrorAction SilentlyContinue
-if (-not $py) { $py = Get-Command pyw.exe -ErrorAction SilentlyContinue }
-if (-not $py) {
+# 2. Check / Auto-install Python 3 (ignoring Microsoft Store WindowsApps stub)
+function Find-RealPythonW {
+    $cmds = Get-Command pythonw.exe, pyw.exe -All -ErrorAction SilentlyContinue |
+        Where-Object { $_.Source -and ($_.Source -notlike "*\Microsoft\WindowsApps\*") -and (Test-Path $_.Source) } |
+        Select-Object -First 1
+    if ($cmds) { return $cmds.Source }
+    $candidates = @(
+        "$env:LocalAppData\Programs\Python\Python3*\pythonw.exe",
+        "$env:ProgramFiles\Python3*\pythonw.exe",
+        "C:\Python3*\pythonw.exe"
+    )
+    foreach ($pat in $candidates) {
+        $hit = Get-ChildItem $pat -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+        if ($hit) { return $hit.FullName }
+    }
+    return $null
+}
+
+$pyPath = Find-RealPythonW
+if (-not $pyPath) {
     $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
     if ($winget) {
         Write-Host "==> Installing Python 3 via winget..."
-        & winget install --id Python.Python.3.12 -e --accept-package-agreements --accept-source-agreements
+        try {
+            & winget install --id Python.Python.3.12 -e --accept-package-agreements --accept-source-agreements
+        } catch {}
         $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
-        $py = Get-Command pythonw.exe -ErrorAction SilentlyContinue
+        $pyPath = Find-RealPythonW
     }
 }
-if (-not $py) {
-    Show-Box "Python 3 was not found. Please install Python 3 from https://www.python.org/downloads/ (tick 'Add python.exe to PATH') and re-run." "BraveCast Setup" "Warning"
+if (-not $pyPath) {
+    Write-Host "==> Downloading Python 3.12 installer directly from python.org..."
+    $tmpPy = Join-Path $env:TEMP "python-3.12.8-installer.exe"
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $pyArch = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq "Arm64") { "arm64" } else { "amd64" }
+        Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.12.8/python-3.12.8-$pyArch.exe" -OutFile $tmpPy -UseBasicParsing
+        Start-Process -FilePath $tmpPy -ArgumentList "/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_test=0" -Wait
+        $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+        $pyPath = Find-RealPythonW
+    } catch {
+        Write-Warning "Python auto-install failed: $_"
+    } finally {
+        Remove-Item $tmpPy -Force -ErrorAction SilentlyContinue
+    }
+}
+if (-not $pyPath) {
+    Show-Box "Python 3 could not be installed automatically. Please install Python 3 from https://www.python.org/downloads/ (tick 'Add python.exe to PATH') and re-run." "BraveCast Setup" "Warning"
     exit 1
 }
 
@@ -96,7 +130,7 @@ Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq "Public" } | Fo
     try { Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private -ErrorAction SilentlyContinue } catch {}
 }
 Get-NetFirewallRule -DisplayName "BraveCast*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName "BraveCast HTTP (TCP 8099)" -Direction Inbound -Protocol TCP -LocalPort 8099 -Action Allow -Profile Private,Domain | Out-Null
+New-NetFirewallRule -DisplayName "BraveCast HTTP (TCP 8099-8114)" -Direction Inbound -Protocol TCP -LocalPort 8099-8114 -Action Allow -Profile Private,Domain | Out-Null
 New-NetFirewallRule -DisplayName "BraveCast DIAL/SSDP (UDP 1900)" -Direction Inbound -Protocol UDP -LocalPort 1900 -Action Allow -Profile Private,Domain | Out-Null
 
 # 6. Persist BRAVECAST_NAME environment variable & register Scheduled Task
@@ -107,7 +141,7 @@ Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.C
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 $user      = "$env:USERDOMAIN\$env:USERNAME"
-$action    = New-ScheduledTaskAction -Execute $py.Source -Argument "`"$server`"" -WorkingDirectory $installDir
+$action    = New-ScheduledTaskAction -Execute $pyPath -Argument "`"$server`"" -WorkingDirectory $installDir
 $trigger   = New-ScheduledTaskTrigger -AtLogOn -User $user
 $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
                -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)

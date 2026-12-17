@@ -31,6 +31,18 @@ except ImportError:
     from receiver import doctor
     from receiver import updater
 
+DIR_PATH = os.path.dirname(os.path.abspath(__file__))
+
+if sys.stdout is None or sys.stderr is None:
+    try:
+        _log_fh = open(os.path.join(DIR_PATH, "bravecast.log"), "a", encoding="utf-8", errors="replace", buffering=1)
+    except Exception:
+        _log_fh = open(os.devnull, "w", encoding="utf-8", errors="replace")
+    if sys.stdout is None:
+        sys.stdout = _log_fh
+    if sys.stderr is None:
+        sys.stderr = _log_fh
+
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(line_buffering=True, encoding="utf-8", errors="replace")
@@ -39,7 +51,6 @@ for _stream in (sys.stdout, sys.stderr):
 
 PORT = int(os.environ.get("BRAVECAST_PORT", 8099))
 HOST = "0.0.0.0"
-DIR_PATH = os.path.dirname(os.path.abspath(__file__))
 _MAC_HEX = f"{uuid.getnode():012x}"
 MAC_ADDR = ":".join(_MAC_HEX[i:i + 2] for i in range(0, 12, 2))
 DEVICE_UUID = os.environ.get("BRAVECAST_UUID") or f"{_MAC_HEX[:8]}-{_MAC_HEX[8:]}-4000-8000-000000000000"
