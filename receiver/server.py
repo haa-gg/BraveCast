@@ -994,7 +994,10 @@ class BraveCastHandler(BaseHTTPRequestHandler):
     def _reject_disallowed_origin(self):
         origin = self.headers.get("Origin", "").strip()
         path = urlparse(self.path).path
+        if path.startswith("/apps/"):
+            return False
         if origin and not is_allowed_origin(origin, path):
+            print(f"⛔ Blocked disallowed Origin {origin!r} on {path}")
             self.close_connection = True
             self.send_json({"error": "Origin not allowed"}, 403)
             return True
