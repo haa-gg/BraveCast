@@ -213,6 +213,12 @@ SPLIST
   launchctl load -w "$SPOT_PLIST"
 fi
 
+# 5b. Suppress macOS OS/App Store update popups on kiosk/TV Macs
+defaults write com.apple.SoftwareUpdate AutomaticCheckEnabled -bool false 2>/dev/null || true
+defaults write com.apple.SoftwareUpdate AutomaticDownload -bool false 2>/dev/null || true
+defaults write com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool false 2>/dev/null || true
+defaults write com.apple.commerce AutoUpdate -bool false 2>/dev/null || true
+
 # 6. Verify Receiver is Live
 echo "==> Waiting for BraveCast daemon on port 8099..."
 sleep 2
