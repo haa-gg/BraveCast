@@ -52,6 +52,9 @@ PROBE_JS = """JSON.stringify((function(){
         v.currentTime = v.duration;
       }
     }
+    var dismissSel = '.ytp-ad-overlay-close-button, ytd-popup-container #dismiss-button button, ytd-popup-container [aria-label="No thanks"], ytd-popup-container [aria-label="Dismiss"]';
+    var dismissBtn = document.querySelector(dismissSel);
+    if (dismissBtn && typeof dismissBtn.click === 'function') dismissBtn.click();
   } catch (e) {}
   var txt = document.body ? (document.body.innerText || '') : '';
   var vid = null;
