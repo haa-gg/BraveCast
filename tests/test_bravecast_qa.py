@@ -386,6 +386,23 @@ class TestSecurityAndCrossPlatformGuards(unittest.TestCase):
         self.assertTrue(info["isBuiltinSpeaker"])
         self.assertTrue(info["hasExternalAudio"])
 
+    def test_mac_autostart_plist_toggle(self):
+        import plistlib
+        with tempfile.TemporaryDirectory() as tmp:
+            plist_path = os.path.join(tmp, "com.bravecast.receiver.plist")
+            with open(plist_path, "wb") as f:
+                plistlib.dump({"Label": "com.bravecast.receiver", "RunAtLoad": True}, f)
+            with mock.patch.object(ps, "IS_MAC", True), \
+                 mock.patch.object(ps, "IS_WINDOWS", False), \
+                 mock.patch.object(ps, "IS_LINUX", False):
+                self.assertTrue(ps.get_autostart_enabled(plist_path=plist_path)["enabled"])
+                res_off = ps.set_autostart_enabled(False, plist_path=plist_path)
+                self.assertTrue(res_off["ok"])
+                self.assertFalse(ps.get_autostart_enabled(plist_path=plist_path)["enabled"])
+                res_on = ps.set_autostart_enabled(True, plist_path=plist_path)
+                self.assertTrue(res_on["ok"])
+                self.assertTrue(ps.get_autostart_enabled(plist_path=plist_path)["enabled"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

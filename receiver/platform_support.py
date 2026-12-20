@@ -891,3 +891,106 @@ def activate_kiosk(profile_dir=None):
         if os.environ.get("DISPLAY") and shutil.which("xdotool"):
             _run(["xdotool", "search", "--onlyvisible", "--class", "brave", "windowactivate"],
                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# --- Autostart (Launch on Reboot / Login) ------------------------------------
+
+def _mac_launch_agent_path(plist_path=None):
+    if plist_path:
+        return plist_path
+    launch_agents = os.path.expanduser("~/Library/LaunchAgents")
+    for name in ("com.bravecast.receiver.plist", "com.glen.bravecast.plist"):
+        candidate = os.path.join(launch_agents, name)
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
+def get_autostart_enabled(plist_path=None):
+    """Return dict describing whether BraveCast is configured to start automatically on reboot/login."""
+    if IS_MAC:
+        import plistlib
+        p = _mac_launch_agent_path(plist_path)
+        if not p or not os.path.exists(p):
+            return {"supported": True, "enabled": False, "platform": "macos", "configured": False}
+        try:
+            with open(p, "rb") as f:
+                data = plistlib.load(f)
+            return {
+                "supported": True,
+                "enabled": bool(data.get("RunAtLoad", False)),
+                "platform": "macos",
+                "configured": True,
+                "label": data.get("Label", "com.bravecast.receiver"),
+            }
+        except Exception as e:
+            return {"supported": True, "enabled": False, "platform": "macos", "configured": True, "error": str(e)}
+
+    if IS_WINDOWS:
+        res = _ps(
+            "$t = Get-ScheduledTask -TaskName 'BraveCast' -ErrorAction SilentlyContinue; "
+            "if (-not $t) { 'MISSING' } elseif ($t.Settings.Enabled) { 'ENABLED' } else { 'DISABLED' }"
+        )
+        out = ((res.stdout if res else "") or "").strip().upper()
+        if "MISSING" in out or not out:
+            return {"supported": True, "enabled": False, "platform": "windows", "configured": False}
+        return {"supported": True, "enabled": "ENABLED" in out, "platform": "windows", "configured": True}
+
+    if IS_LINUX:
+        if not shutil.which("systemctl"):
+            return {"supported": False, "enabled": False, "platform": "linux", "configured": False}
+        res = _run(["systemctl", "--user", "is-enabled", "bravecast.service"], text=True)
+        out = ((res.stdout if res else "") or "").strip().lower()
+        return {
+            "supported": True,
+            "enabled": out == "enabled",
+            "platform": "linux",
+            "configured": out in ("enabled", "disabled", "static", "indirect"),
+        }
+
+    return {"supported": False, "enabled": False, "platform": sys.platform, "configured": False}
+
+
+def set_autostart_enabled(enabled, plist_path=None):
+    """Enable or disable automatic startup on reboot/login without stopping the current session."""
+    enabled = bool(enabled)
+    if IS_MAC:
+        import plistlib
+        p = _mac_launch_agent_path(plist_path)
+        if not p or not os.path.exists(p):
+            return {"ok": False, "error": "LaunchAgent plist not found. Re-run macos/install.sh first.", "enabled": False}
+        try:
+            with open(p, "rb") as f:
+                data = plistlib.load(f)
+            data["RunAtLoad"] = enabled
+            tmp = p + ".bc.tmp"
+            with open(tmp, "wb") as f:
+                plistlib.dump(data, f)
+            os.replace(tmp, p)
+            if not plist_path:
+                label = data.get("Label", "com.bravecast.receiver")
+                domain = f"gui/{os.getuid()}/{label}"
+                _run(["launchctl", "enable" if enabled else "disable", domain])
+            return {"ok": True, "enabled": enabled, "platform": "macos"}
+        except Exception as e:
+            return {"ok": False, "error": str(e), "enabled": not enabled}
+
+    if IS_WINDOWS:
+        cmd = "Enable-ScheduledTask" if enabled else "Disable-ScheduledTask"
+        res = _ps(f"{cmd} -TaskName 'BraveCast' -ErrorAction Stop | Out-Null; 'OK'")
+        if res and res.returncode == 0:
+            return {"ok": True, "enabled": enabled, "platform": "windows"}
+        err = ((res.stderr if res else "") or "").strip() or "Could not update BraveCast Scheduled Task"
+        return {"ok": False, "error": err, "enabled": not enabled}
+
+    if IS_LINUX:
+        if not shutil.which("systemctl"):
+            return {"ok": False, "error": "systemctl not found", "enabled": False}
+        action = "enable" if enabled else "disable"
+        res = _run(["systemctl", "--user", action, "bravecast.service"], text=True)
+        if res and res.returncode == 0:
+            return {"ok": True, "enabled": enabled, "platform": "linux"}
+        err = ((res.stderr if res else "") or "").strip() or f"systemctl {action} failed"
+        return {"ok": False, "error": err, "enabled": not enabled}
+
+    return {"ok": False, "error": "Unsupported platform", "enabled": False}

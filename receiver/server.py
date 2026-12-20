@@ -937,8 +937,37 @@ class DialSsdpServer(threading.Thread):
         self.mcast_group = "239.255.255.250"
         self.mcast_port = 1900
 
+    def _notify_loop(self):
+        """Broadcast periodic ssdp:alive NOTIFY packets so Chrome/DIAL clients discover us even if OS SSDPSRV shares port 1900."""
+        location = f"http://{self.local_ip}:{self.port}/dd.xml"
+        notify_msg = (
+            "NOTIFY * HTTP/1.1\r\n"
+            f"HOST: {self.mcast_group}:{self.mcast_port}\r\n"
+            "CACHE-CONTROL: max-age=1800\r\n"
+            f"LOCATION: {location}\r\n"
+            "NT: urn:dial-multiscreen-org:service:dial:1\r\n"
+            "NTS: ssdp:alive\r\n"
+            f"SERVER: {platform.system()}/{platform.release()} UPnP/1.1 BraveCast/2.0\r\n"
+            f"USN: uuid:{DEVICE_UUID}::urn:dial-multiscreen-org:service:dial:1\r\n"
+            "\r\n"
+        ).encode("utf-8")
+        while True:
+            try:
+                nsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+                nsock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 4)
+                try:
+                    nsock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(self.local_ip))
+                except OSError:
+                    pass
+                nsock.sendto(notify_msg, (self.mcast_group, self.mcast_port))
+                nsock.close()
+            except Exception:
+                pass
+            time.sleep(15)
+
     def run(self):
         print(f"📡 DIAL SSDP Responder listening on {self.mcast_group}:{self.mcast_port}...")
+        threading.Thread(target=self._notify_loop, daemon=True).start()
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -947,7 +976,13 @@ class DialSsdpServer(threading.Thread):
             except AttributeError:
                 pass
 
-            sock.bind(("", self.mcast_port))
+            if ps.IS_WINDOWS and self.local_ip and self.local_ip != "127.0.0.1":
+                try:
+                    sock.bind((self.local_ip, self.mcast_port))
+                except OSError:
+                    sock.bind(("", self.mcast_port))
+            else:
+                sock.bind(("", self.mcast_port))
             try:
                 mreq = struct.pack("4s4s", socket.inet_aton(self.mcast_group), socket.inet_aton(self.local_ip))
                 sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
@@ -1155,6 +1190,10 @@ class BraveCastHandler(BaseHTTPRequestHandler):
 
         if path == "/api/update":
             self.send_json(updater.check_for_update())
+            return
+
+        if path == "/api/autostart":
+            self.send_json(ps.get_autostart_enabled())
             return
 
         if path == "/api/doctor":
@@ -1526,6 +1565,15 @@ class BraveCastHandler(BaseHTTPRequestHandler):
             _tv_guard_blocked = False
             ps.wake_display()
             self.send_json({"success": True})
+            return
+
+        if path == "/api/autostart":
+            data = self.read_json_body()
+            if "enabled" not in data:
+                self.send_json({"ok": False, "error": "Missing 'enabled' boolean"}, 400)
+                return
+            res = ps.set_autostart_enabled(bool(data["enabled"]))
+            self.send_json(res, 200 if res.get("ok") else 500)
             return
 
         if path == "/api/update":

@@ -835,12 +835,17 @@
       </div>
     </div>
 
-    <!-- OTA Version & Self-Update Bar -->
-    <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 10px 14px; font-size: 11px; color: var(--text-muted);">
+    <!-- OTA Version, Autostart & Self-Update Bar -->
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 10px 14px; font-size: 11px; color: var(--text-muted);">
       <span>BraveCast OTA • <code id="ota-version-label" style="color: #cbd5e1;">checking...</code></span>
-      <button id="ota-update-btn" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: #cbd5e1; padding: 5px 10px; border-radius: 9999px; font-size: 11px; cursor: pointer;">
-        🔄 Check for Updates
-      </button>
+      <div style="display: flex; gap: 6px; align-items: center;">
+        <button id="autostart-toggle-btn" title="Start BraveCast automatically when this computer reboots" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: #cbd5e1; padding: 5px 10px; border-radius: 9999px; font-size: 11px; cursor: pointer;">
+          🔁 Start on Boot: ...
+        </button>
+        <button id="ota-update-btn" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: #cbd5e1; padding: 5px 10px; border-radius: 9999px; font-size: 11px; cursor: pointer;">
+          🔄 Check for Updates
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1289,6 +1294,51 @@
         source: row.dataset.source || undefined
       }, 'now');
     });
+
+    const autostartBtn = document.getElementById('autostart-toggle-btn');
+    let autostartEnabled = null;
+    function renderAutostart(enabled, configured = true) {
+      if (!autostartBtn) return;
+      if (!configured) {
+        autostartBtn.textContent = '🔁 Start on Boot: N/A';
+        autostartBtn.disabled = true;
+        return;
+      }
+      autostartEnabled = !!enabled;
+      autostartBtn.disabled = false;
+      autostartBtn.textContent = autostartEnabled ? '🔁 Start on Boot: ON' : '⏸️ Start on Boot: OFF';
+      autostartBtn.style.borderColor = autostartEnabled ? 'rgba(34,197,94,0.45)' : 'rgba(255,255,255,0.12)';
+    }
+    if (autostartBtn) {
+      apiFetch('/api/autostart')
+        .then(r => r.json())
+        .then(res => renderAutostart(res.enabled, res.supported && res.configured))
+        .catch(() => renderAutostart(false, false));
+      autostartBtn.addEventListener('click', () => {
+        if (autostartEnabled === null) return;
+        const next = !autostartEnabled;
+        autostartBtn.disabled = true;
+        apiFetch('/api/autostart', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: next })
+        })
+          .then(r => r.json())
+          .then(res => {
+            if (res.ok) {
+              renderAutostart(res.enabled, true);
+              showToast(res.enabled ? 'BraveCast will start automatically on reboot.' : 'Start on boot disabled — current session stays running.');
+            } else {
+              renderAutostart(autostartEnabled, true);
+              showToast(res.error || 'Could not update Start on Boot');
+            }
+          })
+          .catch(() => {
+            renderAutostart(autostartEnabled, true);
+            showToast('Could not update Start on Boot');
+          });
+      });
+    }
 
     if (otaUpdateBtn) {
       otaUpdateBtn.addEventListener('click', () => {
