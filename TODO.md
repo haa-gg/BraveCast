@@ -10,4 +10,4 @@
     - Added `normalize_amazon_url()` in `receiver/server.py` to append `?autoplay=1` to `amazon.*` / `primevideo.com` detail URLs, plus `amazon_search()`, `GET /api/amazon/search`, and `POST /api/amazon`.
     - Added **Prime Video** (`📦 Prime Video`) to Streamable Apps and the Search Source toggle in `receiver/remote.html`.
     - Updated `autoplay.py` to target `#dv-web-player video`, preserve `ATVWebPlayerSDK` overlay/subtitles, wire `#atvwebplayersdk-fullscreen-toggle-button` / `#atvwebplayersdk-next-episode-button`, and guard against short `< 180s` pre-roll ads on Amazon.
-    - Updated StreamCaster (`extension/background.js`, `extension/popup.js`) to skip Widevine-encrypted Amazon DASH `.mpd` / `_video_*.mp4` / `_audio_*.mp4` chunks and prompt 1-click **Cast Prime Video Page to TV** instead.
+    - Updated the BraveCast Chrome extension (`extension/background.js`, `extension/popup.js`) to skip Widevine-encrypted Amazon DASH `.mpd` / `_video_*.mp4` / `_audio_*.mp4` chunks and prompt 1-click **Cast Prime Video Page to TV** instead.
