@@ -976,13 +976,9 @@ class DialSsdpServer(threading.Thread):
             except AttributeError:
                 pass
 
-            if ps.IS_WINDOWS and self.local_ip and self.local_ip != "127.0.0.1":
-                try:
-                    sock.bind((self.local_ip, self.mcast_port))
-                except OSError:
-                    sock.bind(("", self.mcast_port))
-            else:
-                sock.bind(("", self.mcast_port))
+            # Always bind INADDR_ANY ("") so multicast 239.255.255.250 packets are received on all OSes
+            # (binding a unicast local_ip on Windows drops multicast destination packets).
+            sock.bind(("", self.mcast_port))
             try:
                 mreq = struct.pack("4s4s", socket.inet_aton(self.mcast_group), socket.inet_aton(self.local_ip))
                 sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
