@@ -1,4 +1,4 @@
-<#
+﻿<#
   BraveCast - Windows Installer (Supports GUI Double-Click & CLI)
   Double-click "Install BraveCast (Windows).bat", or run from Administrator PowerShell:
       powershell -ExecutionPolicy Bypass -File windows\install.ps1
@@ -132,6 +132,9 @@ Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq "Public" } | Fo
 Get-NetFirewallRule -DisplayName "BraveCast*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 New-NetFirewallRule -DisplayName "BraveCast HTTP (TCP 8099-8114)" -Direction Inbound -Protocol TCP -LocalPort 8099-8114 -Action Allow -Profile Private,Domain | Out-Null
 New-NetFirewallRule -DisplayName "BraveCast DIAL/SSDP (UDP 1900)" -Direction Inbound -Protocol UDP -LocalPort 1900 -Action Allow -Profile Private,Domain | Out-Null
+# Prevent Windows SSDPSRV from hijacking UDP 1900 multicast packets on reboot
+Stop-Service SSDPSRV -Force -ErrorAction SilentlyContinue
+Set-Service SSDPSRV -StartupType Disabled -ErrorAction SilentlyContinue
 
 # 6. Persist BRAVECAST_NAME environment variable & register Scheduled Task
 [System.Environment]::SetEnvironmentVariable("BRAVECAST_NAME", $Name, "User")

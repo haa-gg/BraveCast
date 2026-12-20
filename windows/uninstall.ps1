@@ -6,4 +6,5 @@ Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.C
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 $installDir = Join-Path $env:LocalAppData "BraveCast"
 if (Test-Path $installDir) { Remove-Item -Path $installDir -Recurse -Force -ErrorAction SilentlyContinue }
+Set-Service SSDPSRV -StartupType Manual -ErrorAction SilentlyContinue
 Write-Host "BraveCast removed."

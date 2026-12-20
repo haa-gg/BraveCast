@@ -965,6 +965,20 @@ class DialSsdpServer(threading.Thread):
                 pass
             time.sleep(15)
 
+    def _refresh_multicast_membership(self, sock):
+        """Leave & rejoin 239.255.255.250 so Wi-Fi routers with aggressive IGMP snooping keep forwarding M-SEARCH."""
+        for iface in (self.local_ip, "0.0.0.0"):
+            try:
+                mreq = struct.pack("4s4s", socket.inet_aton(self.mcast_group), socket.inet_aton(iface))
+                try:
+                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_DROP_MEMBERSHIP, mreq)
+                except OSError:
+                    pass
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+                return
+            except OSError:
+                continue
+
     def run(self):
         print(f"📡 DIAL SSDP Responder listening on {self.mcast_group}:{self.mcast_port}...")
         threading.Thread(target=self._notify_loop, daemon=True).start()
@@ -979,16 +993,13 @@ class DialSsdpServer(threading.Thread):
             # Always bind INADDR_ANY ("") so multicast 239.255.255.250 packets are received on all OSes
             # (binding a unicast local_ip on Windows drops multicast destination packets).
             sock.bind(("", self.mcast_port))
-            try:
-                mreq = struct.pack("4s4s", socket.inet_aton(self.mcast_group), socket.inet_aton(self.local_ip))
-                sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
-            except OSError:
-                mreq = struct.pack("4s4s", socket.inet_aton(self.mcast_group), socket.inet_aton("0.0.0.0"))
-                sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+            sock.settimeout(45.0)
+            self._refresh_multicast_membership(sock)
         except Exception as e:
             print(f"⚠️ Could not bind SSDP port 1900: {e}")
             return
 
+        last_igmp_refresh = time.time()
         while True:
             try:
                 data, addr = sock.recvfrom(2048)
@@ -1008,8 +1019,15 @@ class DialSsdpServer(threading.Thread):
                         "\r\n"
                     )
                     sock.sendto(response.encode("utf-8"), addr)
+            except socket.timeout:
+                self._refresh_multicast_membership(sock)
+                last_igmp_refresh = time.time()
+                continue
             except Exception as e:
                 time.sleep(1)
+            if time.time() - last_igmp_refresh >= 45.0:
+                self._refresh_multicast_membership(sock)
+                last_igmp_refresh = time.time()
 
 
 # --- HTTP HANDLER ---
