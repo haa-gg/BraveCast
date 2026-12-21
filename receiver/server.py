@@ -497,8 +497,7 @@ def launch_brave_kiosk(url, is_youtube=True, kiosk=True, wake=True):
             cmd = [
                 brave_bin,
                 f"--user-data-dir={KIOSK_DIR}",
-                *(["--kiosk", "--start-fullscreen"] if kiosk else []),
-                "--start-maximized",
+                *(["--kiosk", "--start-fullscreen"] if kiosk else ["--start-maximized"]),
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-infobars",
@@ -524,7 +523,7 @@ def launch_brave_kiosk(url, is_youtube=True, kiosk=True, wake=True):
 
             def activate_window():
                 time.sleep(0.6)
-                ps.activate_kiosk(KIOSK_DIR)
+                ps.activate_kiosk(KIOSK_DIR, kiosk=kiosk)
 
             threading.Thread(target=activate_window, daemon=True).start()
         except Exception as e:

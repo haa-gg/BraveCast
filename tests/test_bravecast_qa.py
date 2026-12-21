@@ -403,6 +403,26 @@ class TestSecurityAndCrossPlatformGuards(unittest.TestCase):
                 self.assertTrue(res_on["ok"])
                 self.assertTrue(ps.get_autostart_enabled(plist_path=plist_path)["enabled"])
 
+    def test_windows_taskbar_hide_and_restore(self):
+        calls = []
+
+        class FakeUser32:
+            def FindWindowExW(self, parent, after, cls, title):
+                if after == 0 and cls in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+                    return 101 if cls == "Shell_TrayWnd" else 202
+                return 0
+
+            def ShowWindow(self, hwnd, cmd):
+                calls.append((hwnd, cmd))
+                return 1
+
+        fake_ctypes = type("FakeCtypes", (), {"windll": type("FakeWindll", (), {"user32": FakeUser32()})()})()
+        with mock.patch.object(ps, "IS_WINDOWS", True), \
+             mock.patch.dict("sys.modules", {"ctypes": fake_ctypes}):
+            ps.set_windows_taskbar_visible(False)
+            ps.set_windows_taskbar_visible(True)
+        self.assertEqual(calls, [(101, 0), (202, 0), (101, 5), (202, 5)])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

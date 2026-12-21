@@ -136,6 +136,14 @@ New-NetFirewallRule -DisplayName "BraveCast DIAL/SSDP (UDP 1900)" -Direction Inb
 Stop-Service SSDPSRV -Force -ErrorAction SilentlyContinue
 Set-Service SSDPSRV -StartupType Disabled -ErrorAction SilentlyContinue
 
+# 5b. Keep AC-plugged TV laptop awake to catch casts (no AC sleep/hibernate, lid-close stays on)
+try {
+    powercfg /change standby-timeout-ac 0 | Out-Null
+    powercfg /change hibernate-timeout-ac 0 | Out-Null
+    powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0 | Out-Null
+    powercfg /setactive SCHEME_CURRENT | Out-Null
+} catch {}
+
 # 6. Persist BRAVECAST_NAME environment variable & register Scheduled Task
 [System.Environment]::SetEnvironmentVariable("BRAVECAST_NAME", $Name, "User")
 $env:BRAVECAST_NAME = $Name

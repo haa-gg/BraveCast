@@ -396,12 +396,18 @@ class KeepAwake:
         ES_CONTINUOUS = 0x80000000
         ES_SYSTEM_REQUIRED = 0x00000001
         ES_DISPLAY_REQUIRED = 0x00000002
+        ES_AWAYMODE_REQUIRED = 0x00000040
         kernel32 = ctypes.windll.kernel32
         kernel32.SetThreadExecutionState.argtypes = [ctypes.c_uint]
         kernel32.SetThreadExecutionState.restype = ctypes.c_uint
-        # The execution state is tied to this thread, so the thread must stay alive
-        kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
-        self._stop.wait()
+        flags = ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED
+        if os.environ.get("BRAVECAST_KEEP_DISPLAY", "1") != "0":
+            flags |= ES_DISPLAY_REQUIRED
+        # Refresh execution state periodically on this thread so the laptop never sleeps or drops Wi-Fi
+        while not self._stop.is_set():
+            kernel32.SetThreadExecutionState(flags)
+            if self._stop.wait(60):
+                break
         kernel32.SetThreadExecutionState(ES_CONTINUOUS)
 
     def stop(self):
@@ -459,6 +465,29 @@ def _collect_pids_for_marker(marker):
     return sorted(seen)
 
 
+def set_windows_taskbar_visible(visible):
+    """Hide or restore Windows primary and secondary taskbars during fullscreen kiosk playback."""
+    if not IS_WINDOWS:
+        return
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        cmd = 5 if visible else 0  # SW_SHOW=5, SW_HIDE=0
+        for cls_name in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            hwnd = 0
+            while True:
+                hwnd = user32.FindWindowExW(0, hwnd, cls_name, None)
+                if not hwnd:
+                    break
+                user32.ShowWindow(hwnd, cmd)
+    except Exception:
+        pass
+
+
+_taskbar_restore_registered = False
+
+
 def kill_kiosk(profile_dir):
     """Terminate only the dedicated kiosk Brave instance (and its helpers), never the user's normal browser."""
     if IS_WINDOWS:
@@ -468,6 +497,7 @@ def kill_kiosk(profile_dir):
             f"Where-Object {{ $_.CommandLine -like '*{marker}*' }} | "
             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
         )
+        set_windows_taskbar_visible(True)
         time.sleep(0.3)
     else:
         pids = _collect_pids_for_marker(profile_dir)
@@ -861,8 +891,8 @@ def park_cursor():
 
             user32 = ctypes.windll.user32
             w = int(user32.GetSystemMetrics(0) or 1920)
-            h = int(user32.GetSystemMetrics(1) or 1080)
-            user32.SetCursorPos(max(0, w - 2), max(0, h - 2))
+            # Park along the right edge well above the bottom-right Show Desktop / taskbar hotspot
+            user32.SetCursorPos(max(0, w - 2), 100)
         elif IS_LINUX:
             ensure_display_env()
             if os.environ.get("DISPLAY") and shutil.which("xdotool"):
@@ -872,12 +902,19 @@ def park_cursor():
         pass
 
 
-def activate_kiosk(profile_dir=None):
-    """Bring the kiosk window to the front and park the mouse cursor out of view."""
+def activate_kiosk(profile_dir=None, kiosk=True):
+    """Bring the kiosk window to the front, hide the Windows taskbar in kiosk mode, and park the cursor."""
+    global _taskbar_restore_registered
     park_cursor()
     if IS_MAC:
         _run(["osascript", "-e", 'tell application "Brave Browser" to activate'])
     elif IS_WINDOWS:
+        if kiosk and os.environ.get("BRAVECAST_HIDE_TASKBAR", "1") != "0":
+            if not _taskbar_restore_registered:
+                import atexit
+                atexit.register(lambda: set_windows_taskbar_visible(True))
+                _taskbar_restore_registered = True
+            set_windows_taskbar_visible(False)
         marker = os.path.basename((profile_dir or kiosk_profile_dir()).rstrip("\\/")).replace("'", "''")
         _ps(
             "$p = Get-CimInstance Win32_Process -Filter \"Name='brave.exe'\" | "
