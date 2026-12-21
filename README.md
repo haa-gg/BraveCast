@@ -109,7 +109,7 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
 <summary>Manual / OS-Specific Setup & Options</summary>
 
 * **macOS CLI:** `bash macos/install.sh --name "Living Room TV"` *(pass `--no-install-brave` to skip Brave install; remove with `bash macos/uninstall.sh`)*.
-* **Windows Administrator PowerShell:** `powershell -ExecutionPolicy Bypass -File windows\install.ps1` *(remove with `windows\uninstall.ps1`)*.
+* **Windows Administrator PowerShell:** `powershell -ExecutionPolicy Bypass -File windows\install.ps1` *(opt in to `-KeepAwakeOnBattery` to also keep the laptop awake with the lid closed while unplugged—off by default; remove with `windows\uninstall.ps1`)*.
 * **Linux / Raspberry Pi (64-bit OS recommended):**
   ```bash
   bash linux/install.sh --autologin
@@ -139,13 +139,14 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
 
 ### Optional: Spotify Connect & Browser Extension
 * **Spotify Connect:** Install `librespot` (macOS/Linux/Windows) with `--onevent` pointing at `receiver/on_spotify_event.sh` (or `.ps1` on Windows).
-* **Stream Caster Extension (`extension/`):** Load unpacked in `brave://extensions` to cast detected `.m3u8`/`.mp4` streams or Prime Video tabs directly from your desktop browser. *(Note: the extension defaults to `http://localhost:8099` and can be pointed at any LAN/Tailscale IP via its ⚙️ settings; if your receiver swaps off `8099`, it automatically probes `8099–8105`.)*
+* **BraveCast Extension (`extension/`):** Load unpacked in `brave://extensions` to cast detected `.m3u8`/`.mp4` streams or Prime Video tabs directly from your desktop browser. *(Note: the extension defaults to `http://localhost:8099` and can be pointed at any LAN/Tailscale IP via its ⚙️ settings; if your receiver swaps off `8099`, it automatically probes `8099–8105`.)*
 
 ---
 
 ## Configuration, Security & Updates
 
 * **LAN Trust & Optional PIN (`BRAVECAST_PIN`):** BraveCast is designed for trusted home LANs / Tailscale networks. `/api/proxy` blocks private/loopback/metadata IP ranges (SSRF protection) and CORS rejects public web origins. To require a PIN on all cast/control/update endpoints, set `BRAVECAST_PIN=1234` before starting `server.py` (the Web Remote and extension will prompt for it). See [SECURITY.md](SECURITY.md).
+* **Windows Sleep & Closed-Lid Mode (Opt-In on Battery):** By default, `windows\install.ps1` prevents sleep, hibernation, and lid-close suspend only when plugged into AC power so unplugged laptops don't drain their battery. To keep a Windows laptop awake enough to catch casts with the lid closed while unplugged, pass **`-KeepAwakeOnBattery`** to `windows\install.ps1` (disables DC standby/hibernate/lid-close sleep; **off by default**).
 * **Updates (Notify-Only by Default):** The background loop checks GitHub `main` for updates and logs a notice when one is available. It will **not** auto-apply updates unless you click **Check for Updates** in the Web Remote or set `BRAVECAST_AUTO_UPDATE=1`.
 * **Environment Variables:**
   * `BRAVECAST_NAME` — Friendly TV name advertised over DIAL

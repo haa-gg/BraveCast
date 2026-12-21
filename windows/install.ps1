@@ -5,14 +5,18 @@
 #>
 param(
     [switch]$Gui,
-    [string]$Name = ""
+    [string]$Name = "",
+    [switch]$KeepAwakeOnBattery
 )
 
 $ErrorActionPreference = "Stop"
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
-    Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $(if ($Gui) { '-Gui' })"
+    $fwd = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"")
+    if ($Gui) { $fwd += "-Gui" }
+    if ($KeepAwakeOnBattery) { $fwd += "-KeepAwakeOnBattery" }
+    Start-Process powershell.exe -Verb RunAs -ArgumentList ($fwd -join " ")
     exit 0
 }
 
@@ -136,11 +140,18 @@ New-NetFirewallRule -DisplayName "BraveCast DIAL/SSDP (UDP 1900)" -Direction Inb
 Stop-Service SSDPSRV -Force -ErrorAction SilentlyContinue
 Set-Service SSDPSRV -StartupType Disabled -ErrorAction SilentlyContinue
 
-# 5b. Keep AC-plugged TV laptop awake to catch casts (no AC sleep/hibernate, lid-close stays on)
+# 5b. Keep AC-plugged TV laptop awake to catch casts (no AC sleep/hibernate, lid-close stays on).
+#     Battery (DC) keep-awake is off by default; opt in with -KeepAwakeOnBattery.
 try {
     powercfg /change standby-timeout-ac 0 | Out-Null
     powercfg /change hibernate-timeout-ac 0 | Out-Null
     powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0 | Out-Null
+    if ($KeepAwakeOnBattery) {
+        Write-Host "==> Enabling keep-awake & lid-close stay-on while on battery (-KeepAwakeOnBattery)..."
+        powercfg /change standby-timeout-dc 0 | Out-Null
+        powercfg /change hibernate-timeout-dc 0 | Out-Null
+        powercfg /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0 | Out-Null
+    }
     powercfg /setactive SCHEME_CURRENT | Out-Null
 } catch {}
 
