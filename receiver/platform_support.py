@@ -902,6 +902,74 @@ def park_cursor():
         pass
 
 
+def _activate_windows_kiosk(profile_dir, kiosk=True, wait_secs=4.0):
+    """Wait briefly for Brave-Kiosk's window on Windows, raise it (topmost in kiosk mode), and hide taskbars."""
+    import ctypes
+    import ctypes.wintypes as wt
+
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    marker = os.path.basename((profile_dir or kiosk_profile_dir()).rstrip("\\/")).replace("'", "''")
+    deadline = time.time() + wait_secs
+
+    def _find_brave_pids():
+        res = _ps(
+            "Get-CimInstance Win32_Process -Filter \"Name='brave.exe'\" | "
+            f"Where-Object {{ $_.CommandLine -like '*{marker}*' -and $_.CommandLine -notlike '*--type=*' }} | "
+            "ForEach-Object { $_.ProcessId }"
+        )
+        pids = set()
+        for line in ((res.stdout if res else "") or "").splitlines():
+            line = line.strip()
+            if line.isdigit():
+                pids.add(int(line))
+        return pids
+
+    pids = set()
+    target_hwnd = 0
+    cmp_type = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+
+    while time.time() < deadline:
+        if not pids:
+            pids = _find_brave_pids()
+        if pids:
+            found = []
+
+            def _enum_cb(hwnd, _):
+                if user32.IsWindowVisible(hwnd):
+                    pid = wt.DWORD(0)
+                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                    if pid.value in pids and user32.GetWindowTextLengthW(hwnd) > 0:
+                        found.append(hwnd)
+                        return False
+                return True
+
+            user32.EnumWindows(cmp_type(_enum_cb), 0)
+            if found:
+                target_hwnd = found[0]
+                break
+        time.sleep(0.25)
+
+    if kiosk and os.environ.get("BRAVECAST_HIDE_TASKBAR", "1") != "0":
+        set_windows_taskbar_visible(False)
+
+    if target_hwnd:
+        fg_hwnd = user32.GetForegroundWindow()
+        fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+        cur_tid = kernel32.GetCurrentThreadId()
+        attached = bool(fg_tid and fg_tid != cur_tid and user32.AttachThreadInput(cur_tid, fg_tid, True))
+        try:
+            user32.ShowWindow(target_hwnd, 9)  # SW_RESTORE if minimized
+            user32.BringWindowToTop(target_hwnd)
+            if kiosk:
+                # HWND_TOPMOST (-1), SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW (0x0043)
+                user32.SetWindowPos(target_hwnd, -1, 0, 0, 0, 0, 0x0043)
+            user32.SetForegroundWindow(target_hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(cur_tid, fg_tid, False)
+
+
 def activate_kiosk(profile_dir=None, kiosk=True):
     """Bring the kiosk window to the front, hide the Windows taskbar in kiosk mode, and park the cursor."""
     global _taskbar_restore_registered
@@ -914,14 +982,10 @@ def activate_kiosk(profile_dir=None, kiosk=True):
                 import atexit
                 atexit.register(lambda: set_windows_taskbar_visible(True))
                 _taskbar_restore_registered = True
-            set_windows_taskbar_visible(False)
-        marker = os.path.basename((profile_dir or kiosk_profile_dir()).rstrip("\\/")).replace("'", "''")
-        _ps(
-            "$p = Get-CimInstance Win32_Process -Filter \"Name='brave.exe'\" | "
-            f"Where-Object {{ $_.CommandLine -like '*{marker}*' -and $_.CommandLine -notlike '*--type=*' }} | "
-            "Select-Object -First 1; "
-            "if ($p) { (New-Object -ComObject WScript.Shell).AppActivate([int]$p.ProcessId) | Out-Null }"
-        )
+        try:
+            _activate_windows_kiosk(profile_dir, kiosk=kiosk)
+        except Exception:
+            pass
     elif IS_LINUX:
         ensure_display_env()
         # Wayland compositors give a fresh fullscreen window focus on their own; X11 may need a nudge
