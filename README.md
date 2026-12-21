@@ -6,6 +6,8 @@
 
 > **Turn any old laptop, Mac mini, Windows PC, Linux box, or Raspberry Pi plugged into a TV into an ad-free YouTube & Spotify Cast receiver.** Powered by **Brave Browser** and zero-dependency Python 3, BraveCast implements native YouTube **DIAL** discovery so anyone on your Wi-Fi can tap the regular **Cast** button in the YouTube app and watch `youtube.com/tv` with Brave Shields blocking ads.
 
+![BraveCast Demo — casting from Chrome straight to an ad-free Brave Kiosk TV](docs/bravecast-demo.gif)
+
 ---
 
 ## Why BraveCast? (Overview)
