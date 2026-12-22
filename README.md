@@ -46,6 +46,8 @@ Download [**`BraveCast-Installer.zip`**](https://github.com/haa-gg/BraveCast/rel
 git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash install.sh
 ```
 
+> **Note on Linux & Raspberry Pi:** BraveCast has been tested on physical **newer Macs, older Macs, and Windows PCs**, but has **not yet been tested on a real Linux machine or physical Raspberry Pi** (verified in headless ARM64 Debian CI/Docker so far—real Pi hardware testing is on the to-do list!).
+
 ![1-Line Terminal Install Guide](docs/install-terminal.gif)
 
 <details>
@@ -188,6 +190,7 @@ BraveCast/
 
 ## Known Limitations
 
+* **Hardware testing status:** Verified on physical **newer Macs (Apple Silicon), older Macs, and Windows 10/11 laptops** connected to real TVs. **Linux desktop & Raspberry Pi** support (`linux/install.sh`, `systemd --user`, and CEC/display paths) has only been verified in headless ARM64 Debian Docker/CI so far—testing on a physical Linux/Pi box is on the to-do list (PRs and compatibility issues welcome!).
 * **DIAL protocol vs. proprietary Google Cast (Cast v2):** BraveCast implements **YouTube's native DIAL discovery & launch protocol** (`SSDP /dd.xml` + `/apps/YouTube`), which is why the mobile YouTube apps and Chrome's Cast button find it out of the box without proprietary Google hardware keys. Apps that only support encrypted Google Cast v2 (such as Netflix or Disney+ mobile apps) won't list BraveCast—use the Web Remote (`http://<receiver-ip>:8099/`) to search YouTube or launch Prime Video instead.
 * **YouTube TV (`youtube.com/tv`) changes:** BraveCast uses a Smart-TV User-Agent and DOM/CDP hooks. If YouTube updates its Leanback layout or retires a User-Agent, run `python3 receiver/doctor.py` to diagnose; `doctor.py` automatically falls forward through ranked Smart-TV User-Agents.
 * **Ad & sponsor blocking scope:** BraveCast relies on Brave Shields inside the kiosk window to strip YouTube pre-roll and mid-roll ads (with an auto-skip fallback) and queries **SponsorBlock** (`sponsor.ajay.app` using 4-char SHA-256 video ID hash prefixes) to skip `sponsor` and `selfpromo` segments. Sponsor segments only skip on videos with community submissions in SponsorBlock.
