@@ -14,7 +14,7 @@
 
 ## What It Does (In Plain English)
 
-* **Cast from the regular YouTube app without pre-roll/mid-roll ads:** Tap **Cast** on iPhone, Android, or Chrome and pick **`BraveCast`** (e.g. `BraveCast (Mac)` / `BraveCast (PC)` / `BraveCast (Pi)`). BraveCast opens YouTube's full-screen TV mode inside Brave Shields (with an auto-skip fallback if an ad ever slips through).
+* **Cast from the regular YouTube app without ads or sponsor reads:** Tap **Cast** on iPhone, Android, or Chrome and pick **`BraveCast`** (e.g. `BraveCast (Mac)` / `BraveCast (PC)` / `BraveCast (Pi)`). BraveCast opens YouTube's full-screen TV mode inside Brave Shields (with an ad auto-skip fallback) and automatically jumps past **SponsorBlock** `sponsor` / `selfpromo` segments.
 * **No annoying queues — casting bumps the TV immediately:** Anyone on your Wi-Fi can cast from YouTube or open the **Web Remote** (`http://<ip>:8099/`) to search YouTube / Prime Video and take over playback.
 * **Stops automatically when you switch TV inputs:** If you flip your TV over to a game console or cable box, BraveCast notices the HDMI audio drop and stops playback so your laptop doesn't keep blasting audio out of its own speakers.
 * **Zero babysitting:** Wakes the TV/screen on cast, skips the signed-out **"Watch as guest"** prompt, autoplays the next video, and starts automatically when the computer reboots.
@@ -96,7 +96,7 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
 ## Technical Details & Architecture
 
 1. **DIAL & SSDP Discovery:** Implements native YouTube **DIAL** discovery (`UDP :1900` `M-SEARCH` + `/dd.xml` + `/apps/YouTube`) with zero external Python dependencies.
-2. **Headless CDP Autopilot (`autoplay.py`):** Steers `youtube.com/tv` over Chrome DevTools Protocol (`127.0.0.1:9223+`) to auto-dismiss the signed-out **"Watch as guest"** screen and advance to the next related video via InnerTube (with multi-client + search fallback) when playback ends.
+2. **Headless CDP Autopilot & SponsorBlock (`autoplay.py`):** Steers `youtube.com/tv` over Chrome DevTools Protocol (`127.0.0.1:9223+`) to auto-dismiss the signed-out **"Watch as guest"** screen, skip crowdsourced `sponsor` / `selfpromo` segments via privacy-preserving SHA-256 prefix lookups (`sponsor.ajay.app`), and advance to the next related video via InnerTube when playback ends.
 3. **TV Input-Swap Audio Guard (`TvSwapGuard`):** Monitors OS audio output and external display state across **macOS** (CoreAudio / CoreGraphics), **Windows** (`winmm` / `GetSystemMetrics`), and **Linux** (`pactl` / WirePlumber `wpctl` / DRM sysfs) to halt playback if HDMI audio falls back to built-in speakers.
 4. **Automatic TV Wake & HDMI-CEC Sync:** Uses `caffeinate` / `m1ddc` on macOS, `SetThreadExecutionState` + monitor power on Windows, and `cec-client` / `cec-ctl` / `wlr-randr` / `xrandr` / `xset` on Linux & Raspberry Pi.
 5. **Self-Healing Runtime (`doctor.py`):** Automatically downloads Brave if missing, swaps HTTP/CDP ports (`8099+` / `9223+`) if busy, rotates Smart-TV User-Agents, opts into Widevine DRM, hides browser update prompts, and cleans stale Chromium `SingletonLock` files.
@@ -178,6 +178,7 @@ BraveCast/
   * `BRAVECAST_CDP_PORT` — Preferred DevTools port (default `9223`; auto-swaps if busy)
   * `BRAVECAST_PIN` — Optional PIN required for API mutations
   * `BRAVECAST_AUTOPLAY=0` / `BRAVECAST_YT_GUEST=0` — Disable YouTube autoplay safety net or guest chooser auto-dismiss
+  * `BRAVECAST_SPONSORBLOCK=0` / `BRAVECAST_SPONSORBLOCK_CATEGORIES` — Disable automatic SponsorBlock skipping, or customize categories (default `sponsor,selfpromo`)
   * `BRAVECAST_TV_AUDIO_GUARD=0` — Disable automatic stop when TV audio falls back to built-in speakers
   * `BRAVECAST_CEC=0` — Disable HDMI-CEC commands on Linux/Pi
   * `BRAVECAST_AUTO_INSTALL_BROWSER=0` — Disable automatic Brave download if missing
@@ -188,7 +189,7 @@ BraveCast/
 
 * **DIAL protocol vs. proprietary Google Cast (Cast v2):** BraveCast implements **YouTube's native DIAL discovery & launch protocol** (`SSDP /dd.xml` + `/apps/YouTube`), which is why the mobile YouTube apps and Chrome's Cast button find it out of the box without proprietary Google hardware keys. Apps that only support encrypted Google Cast v2 (such as Netflix or Disney+ mobile apps) won't list BraveCast—use the Web Remote (`http://<receiver-ip>:8099/`) to search YouTube or launch Prime Video instead.
 * **YouTube TV (`youtube.com/tv`) changes:** BraveCast uses a Smart-TV User-Agent and DOM/CDP hooks. If YouTube updates its Leanback layout or retires a User-Agent, run `python3 receiver/doctor.py` to diagnose; `doctor.py` automatically falls forward through ranked Smart-TV User-Agents.
-* **Ad blocking scope:** BraveCast relies on Brave Shields inside the kiosk window to strip YouTube pre-roll and mid-roll ads (and auto-skips if one slips past stale filter lists). It does not bundle SponsorBlock for in-video creator sponsor reads.
+* **Ad & sponsor blocking scope:** BraveCast relies on Brave Shields inside the kiosk window to strip YouTube pre-roll and mid-roll ads (with an auto-skip fallback) and queries **SponsorBlock** (`sponsor.ajay.app` using 4-char SHA-256 video ID hash prefixes) to skip `sponsor` and `selfpromo` segments. Sponsor segments only skip on videos with community submissions in SponsorBlock.
 * **Prime Video / DRM sites:** Widevine DRM requires a headed Brave window and an initial sign-in via **Prime Sign-In (Windowed)**. Arbitrary third-party websites with custom anti-bot walls or non-standard players are not guaranteed to work.
 * **Unsigned installers:** `Install BraveCast.app` and `Install BraveCast (Windows).bat` are not notarized/EV-signed, so macOS Sequoia/Sonoma Gatekeeper (which may require **System Settings → Privacy & Security → Open Anyway**) or Windows SmartScreen may show a first-run warning. Inspect the plain-text scripts directly or run `python3 receiver/server.py` without installing.
 

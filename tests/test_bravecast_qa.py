@@ -502,6 +502,73 @@ class TestSecurityAndCrossPlatformGuards(unittest.TestCase):
             nxt2 = autoplay.innertube_next("dQw4w9WgXcQ", {"dQw4w9WgXcQ"})
         self.assertEqual(nxt2, "fallback1234")
 
+    def test_sponsorblock_hash_prefix_fetch_merge_and_skip(self):
+        import hashlib
+        import autoplay
+
+        vid = "dQw4w9WgXcQ"
+        prefix = hashlib.sha256(vid.encode("utf-8")).hexdigest()[:4]
+
+        class FakeResp:
+            def __init__(self, payload):
+                self._payload = payload
+            def read(self):
+                return json.dumps(self._payload).encode()
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        seen_urls = []
+
+        def fake_urlopen(req, timeout=6.0):
+            url = getattr(req, "full_url", str(req))
+            seen_urls.append(url)
+            return FakeResp([
+                {"videoID": "other123456", "segments": [{"category": "sponsor", "actionType": "skip", "segment": [1, 5]}]},
+                {
+                    "videoID": vid,
+                    "segments": [
+                        {"category": "sponsor", "actionType": "skip", "segment": [10.0, 22.0]},
+                        {"category": "selfpromo", "actionType": "skip", "segment": [22.2, 28.0]},
+                        {"category": "sponsor", "actionType": "mute", "segment": [30.0, 35.0]},
+                        {"category": "sponsor", "actionType": "skip", "segment": [175.0, 180.0]},
+                    ],
+                },
+            ])
+
+        with mock.patch.object(autoplay.urllib.request, "urlopen", side_effect=fake_urlopen):
+            segs = autoplay.fetch_sponsorblock_segments(vid, categories=["sponsor", "selfpromo"])
+        self.assertTrue(any(f"/api/skipSegments/{prefix}?" in u for u in seen_urls))
+        # Adjacent [10,22] + [22.2,28] merge cleanly; mute actionType is ignored
+        self.assertEqual(len(segs), 2)
+        self.assertEqual((segs[0][0], segs[0][1]), (10.0, 28.0))
+        self.assertEqual(segs[1], (175.0, 180.0, "sponsor"))
+
+        # 404 from SponsorBlock means "no segments for prefix" -> []
+        def raise_404(req, timeout=6.0):
+            raise urllib.error.HTTPError(getattr(req, "full_url", str(req)), 404, "Not Found", {}, None)
+
+        with mock.patch.object(autoplay.urllib.request, "urlopen", side_effect=raise_404):
+            self.assertEqual(autoplay.fetch_sponsorblock_segments(vid), [])
+
+        # Autopilot skips sponsor via CDP, clamps near-end segments, and doesn't fight manual rewind
+        evals = []
+
+        class FakeCDP:
+            def evaluate(self, js):
+                evals.append(js)
+                return "true"
+
+        ap = autoplay.YouTubeAutopilot(9223, lambda: True)
+        ap._sb_cache[vid] = segs
+        self.assertEqual(ap._maybe_skip_sponsor(FakeCDP(), 1, vid, 12.0, 180.0), 28.0)
+        self.assertIsNone(ap._maybe_skip_sponsor(FakeCDP(), 1, vid, 15.0, 180.0))  # same epoch+start skipped once
+        self.assertEqual(ap._maybe_skip_sponsor(FakeCDP(), 1, vid, 176.0, 180.0), 179.85)
+        self.assertEqual(len(evals), 2)
+        self.assertIn("v.currentTime = 28.000", evals[0])
+        self.assertIn("v.currentTime = 179.850", evals[1])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

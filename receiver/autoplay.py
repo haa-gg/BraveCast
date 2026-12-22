@@ -9,18 +9,25 @@ Watches the kiosk's YouTube TV page over the DevTools port and keeps it playing:
   2. Autoplay safety net - YouTube TV normally counts down "NEXT IN 5..." and plays the next
      video by itself. If the page instead falls back to the home screen right after a video,
      we ask YouTube what it would have autoplayed next and launch that.
-  3. Skip - `skip()` jumps to the next video on demand.
+  3. SponsorBlock - skips crowdsourced sponsor & self-promo segments on youtube.com/tv
+     using privacy-preserving SHA-256 prefix lookups against sponsor.ajay.app.
+  4. Skip - `skip()` jumps to the next video on demand.
 
-Disable pieces with BRAVECAST_AUTOPLAY=0 (safety net) or BRAVECAST_YT_GUEST=0 (chooser).
+Disable pieces with BRAVECAST_AUTOPLAY=0 (safety net), BRAVECAST_YT_GUEST=0 (chooser),
+or BRAVECAST_SPONSORBLOCK=0 (sponsor skipping; customize categories via
+BRAVECAST_SPONSORBLOCK_CATEGORIES, default "sponsor,selfpromo").
 """
 
+import hashlib
 import json
 import os
 import re
 import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
-from collections import deque
+from collections import OrderedDict, deque
 
 try:
     from cdp import CDPClient, list_targets
@@ -42,9 +49,11 @@ PROBE_JS = """JSON.stringify((function(){
     }
   } catch (e) {}
   var v = document.querySelector('video');
+  var isAd = false;
   try {
     var adPlayer = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
     if (adPlayer && (adPlayer.classList.contains('ad-showing') || adPlayer.classList.contains('ad-interrupting'))) {
+      isAd = true;
       var skipBtn = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, [class*="skip-button"]');
       if (skipBtn && typeof skipBtn.click === 'function') skipBtn.click();
       if (v && isFinite(v.duration) && v.duration > 0) {
@@ -100,6 +109,7 @@ PROBE_JS = """JSON.stringify((function(){
     searchVid: searchVid,
     title: title,
     onHomeHash: onHomeHash,
+    ad: isAd,
     cursorInjected: cursorInjected,
     txt: txt.replace(/\\s+/g, ' ').slice(0, 300),
     has: !!v,
@@ -428,6 +438,84 @@ def innertube_next(video_id, exclude):
     return None
 
 
+DEFAULT_SPONSORBLOCK_CATEGORIES = ("sponsor", "selfpromo")
+
+
+def _parse_sponsorblock_categories(raw=None):
+    if raw is None:
+        raw = os.environ.get("BRAVECAST_SPONSORBLOCK_CATEGORIES", "")
+    cats = []
+    for part in str(raw).split(","):
+        c = part.strip().lower()
+        if c and c not in cats and re.fullmatch(r"[a-z0-9_-]+", c):
+            cats.append(c)
+    return cats or list(DEFAULT_SPONSORBLOCK_CATEGORIES)
+
+
+def _merge_skip_segments(segments):
+    """Sort and merge overlapping or near-adjacent (<=0.5s) SponsorBlock skip segments."""
+    cleaned = []
+    for item in segments or ():
+        if isinstance(item, dict):
+            action = item.get("actionType", "skip")
+            if action and action != "skip":
+                continue
+            pair = item.get("segment") or ()
+            cat = item.get("category") or "sponsor"
+        else:
+            pair = item[:2]
+            cat = item[2] if len(item) > 2 else "sponsor"
+        if len(pair) < 2:
+            continue
+        try:
+            start, end = float(pair[0]), float(pair[1])
+        except (TypeError, ValueError):
+            continue
+        if end > start + 0.4 and start >= 0:
+            cleaned.append((start, end, str(cat)))
+    cleaned.sort(key=lambda x: x[0])
+    merged = []
+    for start, end, cat in cleaned:
+        if merged and start <= merged[-1][1] + 0.5:
+            prev_s, prev_e, prev_c = merged[-1]
+            label = prev_c if cat in prev_c else f"{prev_c}+{cat}"
+            merged[-1] = (prev_s, max(prev_e, end), label)
+        else:
+            merged.append((start, end, cat))
+    return merged
+
+
+def fetch_sponsorblock_segments(video_id, categories=None, timeout=6.0):
+    """
+    Look up SponsorBlock skip segments for `video_id` using the privacy-preserving
+    4-hex-char SHA-256 hash-prefix endpoint. Returns a merged list of
+    (start_sec, end_sec, category) tuples, [] if none exist, or None on transient failure.
+    """
+    if not video_id or not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(video_id)):
+        return []
+    cats = list(categories) if categories else _parse_sponsorblock_categories()
+    prefix = hashlib.sha256(video_id.encode("utf-8")).hexdigest()[:4]
+    qs = urllib.parse.urlencode({"categories": json.dumps(cats)})
+    url = f"https://sponsor.ajay.app/api/skipSegments/{prefix}?{qs}"
+    req = urllib.request.Request(url, headers={"User-Agent": "BraveCast/2.1"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            payload = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return []
+        print(f"[sponsorblock] HTTP {e.code} for {video_id}")
+        return None
+    except Exception as e:
+        print(f"[sponsorblock] lookup failed for {video_id}: {e}")
+        return None
+
+    for entry in payload if isinstance(payload, list) else ():
+        if isinstance(entry, dict) and entry.get("videoID") == video_id:
+            return _merge_skip_segments(entry.get("segments"))
+    return []
+
+
 class YouTubeAutopilot(threading.Thread):
     MAX_FAILED_ADVANCES = 5   # give up if this many "next" launches in a row never start playing
 
@@ -451,6 +539,14 @@ class YouTubeAutopilot(threading.Thread):
         self.should_allow_autoplay = should_allow_autoplay or (lambda: True)
         self.enabled = os.environ.get("BRAVECAST_AUTOPLAY") != "0"
         self.auto_guest = os.environ.get("BRAVECAST_YT_GUEST") != "0"
+        self.sponsorblock_enabled = os.environ.get("BRAVECAST_SPONSORBLOCK") != "0"
+        self.sponsorblock_categories = _parse_sponsorblock_categories()
+
+        self._sb_lock = threading.Lock()
+        self._sb_cache = OrderedDict()
+        self._sb_inflight = set()
+        self._sb_skipped = set()
+        self._sb_last_skip = (None, -1.0, 0.0)
 
         self._cdp = None
         self._target_id = None
@@ -499,6 +595,7 @@ class YouTubeAutopilot(threading.Thread):
             self._chooser_dismissed_at = 0.0
             self._failed_advances = 0
             self._last_advance = time.time()
+            self._sb_skipped.clear()
             if is_youtube and video_id:
                 self._current = video_id
                 self._pending_vid = video_id
@@ -573,10 +670,71 @@ class YouTubeAutopilot(threading.Thread):
         return {
             "enabled": self.enabled,
             "autoGuest": self.auto_guest,
+            "sponsorBlock": {
+                "enabled": self.sponsorblock_enabled,
+                "categories": list(self.sponsorblock_categories),
+            },
             "current": self._current,
             "playedCurrent": self._played_current,
             "failedAdvances": self._failed_advances,
         }
+
+    def _ensure_sponsor_segments(self, video_id):
+        if not self.sponsorblock_enabled or not video_id:
+            return
+        with self._sb_lock:
+            if video_id in self._sb_cache:
+                self._sb_cache.move_to_end(video_id)
+                return
+            if video_id in self._sb_inflight:
+                return
+            self._sb_inflight.add(video_id)
+
+        cats = list(self.sponsorblock_categories)
+
+        def _worker():
+            segs = fetch_sponsorblock_segments(video_id, categories=cats)
+            with self._sb_lock:
+                self._sb_inflight.discard(video_id)
+                if segs is not None:
+                    self._sb_cache[video_id] = segs
+                    self._sb_cache.move_to_end(video_id)
+                    while len(self._sb_cache) > 128:
+                        self._sb_cache.popitem(last=False)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _maybe_skip_sponsor(self, c, epoch, video_id, t, d):
+        if not self.sponsorblock_enabled or not video_id:
+            return None
+        with self._sb_lock:
+            segs = self._sb_cache.get(video_id)
+        if not segs:
+            return None
+        now = time.time()
+        for start, end, cat in segs:
+            if start <= t < (end - 0.5):
+                key = (epoch, video_id, round(start, 1))
+                if key in self._sb_skipped:
+                    continue
+                last_vid, last_start, last_at = self._sb_last_skip
+                if last_vid == video_id and abs(last_start - start) < 0.2 and (now - last_at) < 4.0:
+                    continue
+                target_t = max(0.0, d - 0.15) if (d > 0 and end >= d - 0.3) else end
+                if target_t <= t + 0.3:
+                    continue
+                self._sb_skipped.add(key)
+                self._sb_last_skip = (video_id, start, now)
+                print(f"[sponsorblock] Skipping {cat} ({start:.1f}s -> {target_t:.1f}s) on {video_id}")
+                try:
+                    c.evaluate(
+                        f"(function(){{ var v = document.querySelector('video'); "
+                        f"if (v && !v.ended) v.currentTime = {target_t:.3f}; }})()"
+                    )
+                    return target_t
+                except Exception:
+                    return None
+        return None
 
     def page_alive(self):
         """True if a YouTube TV page is currently open in the kiosk."""
@@ -874,6 +1032,14 @@ class YouTubeAutopilot(threading.Thread):
         if has_video and not at_end:
             self._ended_since = None
             self._idle_since = None
+            if vid and self.sponsorblock_enabled and not s.get("ad") and (not self._pending_vid or vid == self._pending_vid):
+                self._ensure_sponsor_segments(vid)
+                if not paused:
+                    skipped_to = self._maybe_skip_sponsor(c, epoch, vid, t, d)
+                    if skipped_to is not None:
+                        t = skipped_to
+                        if t > self._max_t:
+                            self._max_t = t
             if not paused:
                 self._last_watch = now
             elif t < 1.5 and not on_chooser and (now - self._last_advance < 25 or self._pending_vid) and (now - self._last_unpause > 3.0) and self.should_allow_autoplay():
