@@ -328,7 +328,6 @@
     <div class="bottom-bar">
       <div class="instructions-card">
         <div class="inst-title">
-          <span>🚀</span>
           <span>Ready to Cast</span>
         </div>
         <div class="inst-desc">
@@ -338,7 +337,7 @@
 
       <div class="qr-info">
         <button id="fullscreen-btn" class="brand-pill" style="cursor: pointer; border: 1px solid var(--accent); color: #e9d5ff;">
-          <span>⛶ Click for Fullscreen</span>
+          <span>Click for Fullscreen</span>
         </button>
       </div>
     </div>
@@ -350,7 +349,7 @@
 
     <!-- OSD Notice -->
     <div id="osd-overlay" class="hidden">
-      <div class="osd-icon">📺</div>
+      <div class="osd-icon" style="font-size: 13px; font-weight: 800; letter-spacing: 0.08em;">TV</div>
       <div class="osd-text">
         <div class="osd-title" id="osd-title">Casting Video Stream</div>
         <div class="osd-subtitle" id="osd-sub">Via BraveCast • Brave</div>
@@ -359,12 +358,12 @@
 
     <!-- Hover Controls Bar -->
     <div id="controls-bar">
-      <button class="btn-ctrl" id="ctrl-back" title="Rewind 10s">⏪</button>
-      <button class="btn-ctrl" id="ctrl-playpause" title="Play/Pause">⏸️</button>
-      <button class="btn-ctrl" id="ctrl-fwd" title="Forward 30s">⏩</button>
+      <button class="btn-ctrl" id="ctrl-back" title="Rewind 10s">-10s</button>
+      <button class="btn-ctrl" id="ctrl-playpause" title="Play/Pause">Pause</button>
+      <button class="btn-ctrl" id="ctrl-fwd" title="Forward 30s">+30s</button>
       <span class="time-readout" id="ctrl-time">0:00 / 0:00</span>
-      <button class="btn-ctrl" id="ctrl-mute" title="Mute/Unmute">🔊</button>
-      <button class="btn-ctrl" id="ctrl-stop" title="Stop & Exit to Ambient Screen">⏹️</button>
+      <button class="btn-ctrl" id="ctrl-mute" title="Mute/Unmute">Mute</button>
+      <button class="btn-ctrl" id="ctrl-stop" title="Stop & Exit to Ambient Screen">Stop</button>
     </div>
   </div>
 
@@ -553,10 +552,10 @@
     video.addEventListener('timeupdate', () => {
       ctrlTime.textContent = `${formatTime(video.currentTime)} / ${formatTime(video.duration)}`;
     });
-    video.addEventListener('play', () => { ctrlPlayPause.textContent = "⏸️"; });
-    video.addEventListener('pause', () => { ctrlPlayPause.textContent = "▶️"; });
+    video.addEventListener('play', () => { ctrlPlayPause.textContent = "Pause"; });
+    video.addEventListener('pause', () => { ctrlPlayPause.textContent = "Play"; });
     video.addEventListener('volumechange', () => {
-      ctrlMute.textContent = video.muted || video.volume === 0 ? "🔇" : "🔊";
+      ctrlMute.textContent = video.muted || video.volume === 0 ? "Unmute" : "Mute";
     });
     video.addEventListener('ended', onStreamEnded);
 

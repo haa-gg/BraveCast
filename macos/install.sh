@@ -42,7 +42,7 @@ if ! python3 -c "import sys" >/dev/null 2>&1; then
   export PATH="/Library/Frameworks/Python.framework/Versions/3.12/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 fi
 python3 -c "import sys" >/dev/null 2>&1 || {
-  echo "❌ Python 3 is required. Install it from https://www.python.org/downloads/macos/ or run 'xcode-select --install'."
+  echo "Error: Python 3 is required. Install it from https://www.python.org/downloads/macos/ or run 'xcode-select --install'."
   exit 1
 }
 
@@ -75,7 +75,7 @@ gui_notify() {
 if [ "$GUI_MODE" -eq 1 ] && [ -z "$TV_NAME" ]; then
   TV_NAME="$(osascript -e '
     try
-      set d to display dialog "Welcome to BraveCast! 🦁📺\n\nBuilt for a spare Mac plugged into your TV (not a daily-driver workstation): this installs the background receiver, launches Brave in kiosk mode when you cast, and starts on login.\n\nWhat would you like to name this receiver?" default answer "BraveCast (Mac)" with title "Install BraveCast" buttons {"Cancel", "Install 🚀"} default button "Install 🚀"
+      set d to display dialog "Welcome to BraveCast!\n\nBuilt for a spare Mac plugged into your TV (not a daily-driver workstation): this installs the background receiver, launches Brave in kiosk mode when you cast, and starts on login.\n\nWhat would you like to name this receiver?" default answer "BraveCast (Mac)" with title "Install BraveCast" buttons {"Cancel", "Install"} default button "Install"
       return text returned of d
     on error
       return "__CANCELLED__"
@@ -110,7 +110,7 @@ if [ ! -d "$BRAVE_APP" ] && [ ! -d "$HOME/Applications/Brave Browser.app" ]; the
     fi
     rm -f "$TMP_DMG"
   else
-    echo "⚠️ Warning: Brave Browser not found in /Applications. Install it from https://brave.com/download/"
+    echo "Warning: Brave Browser not found in /Applications. Install it from https://brave.com/download/"
   fi
 fi
 
@@ -230,16 +230,16 @@ sleep 2
 if curl -fsS http://localhost:8099/api/ping >/dev/null 2>&1; then
   LOCAL_IP="$(curl -fsS http://localhost:8099/api/ping | "$PYTHON_BIN" -c 'import sys,json; print(json.load(sys.stdin).get("localIp","localhost"))')"
   REMOTE_URL="http://$LOCAL_IP:8099/"
-  echo "🎉 BraveCast is running!"
-  echo "📺 Cast Target Name : $TV_NAME"
-  echo "📱 Web Jam Remote   : $REMOTE_URL"
+  echo "BraveCast is running!"
+  echo "Cast Target Name : $TV_NAME"
+  echo "Web Remote       : $REMOTE_URL"
 
   if [ "$GUI_MODE" -eq 1 ]; then
     open "$REMOTE_URL" >/dev/null 2>&1 || true
-    gui_alert "BraveCast Installed! 🎉" "✅ BraveCast is now running in the background and will start automatically whenever your Mac turns on.\n\n📺 Cast Name: $TV_NAME\n📱 Phone Jam Remote: $REMOTE_URL\n\nOpen YouTube on your phone and tap the Cast icon, or open the Web Remote link above to start a Jam!"
+    gui_alert "BraveCast Installed" "BraveCast is now running in the background and will start automatically whenever your Mac turns on.\n\nCast Name: $TV_NAME\nWeb Remote: $REMOTE_URL\n\nOpen YouTube on your phone and tap the Cast icon, or open the Web Remote link above."
   fi
 else
-  echo "⚠️ Receiver did not respond on port 8099. Check $LOG_DIR/bravecast_err.log"
+  echo "Warning: Receiver did not respond on port 8099. Check $LOG_DIR/bravecast_err.log"
   if [ "$GUI_MODE" -eq 1 ]; then
     gui_alert "BraveCast Setup Warning" "The service was installed, but port 8099 did not respond yet. Check ~/Library/Logs/bravecast_err.log for details."
   fi

@@ -485,14 +485,16 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 18px;
+      font-size: 12px;
+      font-weight: 700;
       cursor: pointer;
     }
 
     .btn-circle.large {
       width: 64px;
       height: 64px;
-      font-size: 24px;
+      font-size: 14px;
+      font-weight: 700;
       background: linear-gradient(135deg, #a855f7, #7c3aed);
       border: none;
       box-shadow: 0 6px 24px rgba(168, 85, 247, 0.4);
@@ -703,11 +705,10 @@
     <!-- Top Header -->
     <div class="header">
       <div class="brand">
-        <h1>🦁 BraveCast</h1>
+        <h1>BraveCast</h1>
       </div>
       <div class="header-right">
         <button class="user-pill" id="user-pill" title="Tap to set your display name">
-          <span>👤</span>
           <span id="user-name-label">Guest</span>
         </button>
         <div class="badge-online">
@@ -722,23 +723,23 @@
       <div class="cast-header">
         <label id="search-box-label">Search or Paste Link</label>
         <div class="source-tabs" id="source-tabs">
-          <button class="source-pill active" data-source="youtube">📺 YouTube</button>
-          <button class="source-pill" data-source="amazon">📦 Prime</button>
+          <button class="source-pill active" data-source="youtube">YouTube</button>
+          <button class="source-pill" data-source="amazon">Prime</button>
         </div>
       </div>
       <div class="input-row">
         <input type="text" id="stream-url-input" placeholder="Search YouTube or paste a video/stream URL..." autocomplete="off">
       </div>
       <div class="action-btn-row">
-        <button class="btn-jam-add" id="search-or-cast-btn">🔍 Search / Cast Link</button>
-        <button class="btn-play-now" id="play-now-btn">🚀 Bump Now</button>
+        <button class="btn-jam-add" id="search-or-cast-btn">Search / Cast Link</button>
+        <button class="btn-play-now" id="play-now-btn">Bump Now</button>
       </div>
 
       <!-- Search Results -->
       <div class="search-results" id="search-results">
         <div class="search-header">
           <span id="search-status-label">YouTube Results</span>
-          <button class="search-close" id="search-close-btn">✕ Close</button>
+          <button class="search-close" id="search-close-btn">Close</button>
         </div>
         <div id="search-results-list"></div>
       </div>
@@ -746,42 +747,39 @@
       <!-- Streamable Apps -->
       <div class="quick-launch-row">
         <button class="btn-launch yt" id="yt-btn">
-          <span>📺</span>
           <span>YouTube TV</span>
         </button>
         <button class="btn-launch amazon" id="amazon-btn">
-          <span>📦</span>
           <span>Prime Video</span>
         </button>
         <button class="btn-launch" id="autoplay-toggle-btn" style="background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.4); color: #c084fc;">
-          <span>♾️</span>
           <span id="autoplay-label">Autoplay: ON</span>
         </button>
       </div>
 
       <!-- Windowed Sign-In Mode Banner (shown when Brave-Kiosk is in windowed login mode) -->
       <div id="login-mode-banner" style="display: none; background: rgba(234, 179, 8, 0.14); border: 1px solid rgba(234, 179, 8, 0.45); border-radius: 12px; padding: 10px 12px; flex-direction: column; gap: 8px;">
-        <div style="font-size: 12px; font-weight: 700; color: #fde047;">🔓 Windowed Sign-In Mode Active</div>
+        <div style="font-size: 12px; font-weight: 700; color: #fde047;">Windowed Sign-In Mode Active</div>
         <div style="font-size: 11px; color: #e2e8f0; line-height: 1.4;">
           Sign in on the TV browser window (cursor & tabs enabled). When finished, tap below or cast any video to return to fullscreen Kiosk.
         </div>
         <button id="exit-login-btn" style="background: rgba(34, 197, 94, 0.22); border: 1px solid rgba(34, 197, 94, 0.5); color: #86efac; padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;">
-          ✅ Done Signing In (Return to Kiosk)
+          Done Signing In (Return to Kiosk)
         </button>
       </div>
 
       <!-- Mobile Browser Bookmarklet / Kiosk Login Helpers -->
       <div style="margin-top: 4px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 10px; display: flex; flex-direction: column; gap: 8px;">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-          <span style="font-size: 11px; color: var(--text-muted);">🔑 Need to sign into Prime on TV?</span>
+          <span style="font-size: 11px; color: var(--text-muted);">Need to sign into Prime on TV?</span>
           <button id="amazon-login-btn" style="background: rgba(234, 179, 8, 0.14); border: 1px solid rgba(234, 179, 8, 0.4); color: #fde047; padding: 5px 10px; border-radius: 8px; font-size: 11px; font-weight: 600; cursor: pointer;">
-            🔑 Prime Sign-In (Windowed)
+            Prime Sign-In (Windowed)
           </button>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-          <span style="font-size: 11px; color: var(--text-muted);">📱 Using Brave / Safari on your phone?</span>
+          <span style="font-size: 11px; color: var(--text-muted);">Using Brave / Safari on your phone?</span>
           <button id="copy-bookmarklet-btn" style="background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; padding: 5px 10px; border-radius: 8px; font-size: 11px; font-weight: 600; cursor: pointer;">
-            📋 Copy 1-Tap Cast Bookmarklet
+            Copy 1-Tap Cast Bookmarklet
           </button>
         </div>
       </div>
@@ -802,20 +800,20 @@
       </div>
 
       <div class="controls-grid">
-        <button class="btn-circle" id="btn-back" title="Rewind 10s">⏪</button>
-        <button class="btn-circle large" id="btn-playpause" title="Play / Pause">▶️</button>
-        <button class="btn-circle" id="btn-fwd" title="Forward 30s">⏩</button>
-        <button class="btn-circle" id="btn-skip" title="Skip to Next Video">⏭️</button>
+        <button class="btn-circle" id="btn-back" title="Rewind 10s">-10s</button>
+        <button class="btn-circle large" id="btn-playpause" title="Play / Pause">Play</button>
+        <button class="btn-circle" id="btn-fwd" title="Forward 30s">+30s</button>
+        <button class="btn-circle" id="btn-skip" title="Skip to Next Video">Next</button>
       </div>
 
       <div class="sub-controls">
         <div class="vol-row">
-          <button class="btn-icon-sub" id="btn-mute">🔊</button>
+          <button class="btn-icon-sub" id="btn-mute">Mute</button>
           <input type="range" id="vol-bar" min="0" max="1" step="0.05" value="1">
         </div>
         <div style="display: flex; gap: 12px;">
-          <button class="btn-icon-sub" id="btn-fs" title="Toggle Fullscreen">⛶</button>
-          <button class="btn-icon-sub" id="btn-stop" title="Stop Playback" style="color: #ef4444;">⏹️ Stop</button>
+          <button class="btn-icon-sub" id="btn-fs" title="Toggle Fullscreen">Fullscreen</button>
+          <button class="btn-icon-sub" id="btn-stop" title="Stop Playback" style="color: #ef4444;">Stop</button>
         </div>
       </div>
     </div>
@@ -835,10 +833,10 @@
       <span>BraveCast OTA • <code id="ota-version-label" style="color: #cbd5e1;">checking...</code></span>
       <div style="display: flex; gap: 6px; align-items: center;">
         <button id="autostart-toggle-btn" title="Start BraveCast automatically when this computer reboots" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: #cbd5e1; padding: 5px 10px; border-radius: 9999px; font-size: 11px; cursor: pointer;">
-          🔁 Start on Boot: ...
+          Start on Boot: ...
         </button>
         <button id="ota-update-btn" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: #cbd5e1; padding: 5px 10px; border-radius: 9999px; font-size: 11px; cursor: pointer;">
-          🔄 Check for Updates
+          Check for Updates
         </button>
       </div>
     </div>
@@ -1034,13 +1032,13 @@
           searchStatusLabel.textContent = `Prime Video Results for "${query}"`;
           searchResultsList.innerHTML = results.map(item => `
             <div class="search-item">
-              <div class="search-thumb" style="display:flex;align-items:center;justify-content:center;font-size:18px;">📦</div>
+              <div class="search-thumb" style="display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#94a3b8;">PV</div>
               <div class="search-meta">
                 <div class="search-title">${escHtml(item.title)}</div>
                 <div class="search-sub">${escHtml(item.subtitle || 'Prime Video')}</div>
               </div>
               <div class="search-actions">
-                <button class="btn-mini jam" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-channel="Prime Video" data-source="webpage" data-mode="now">🚀 Cast</button>
+                <button class="btn-mini jam" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-channel="Prime Video" data-source="webpage" data-mode="now">Cast</button>
               </div>
             </div>
           `).join('');
@@ -1079,7 +1077,7 @@
                 <div class="search-sub">${escHtml(item.channel)}${item.duration ? ' • ' + escHtml(item.duration) : ''}</div>
               </div>
               <div class="search-actions">
-                <button class="btn-mini jam" data-vid="${escHtml(item.videoId)}" data-title="${escHtml(item.title)}" data-channel="${escHtml(item.channel)}" data-thumb="${escHtml(item.thumbnail)}" data-mode="now">🚀 Cast</button>
+                <button class="btn-mini jam" data-vid="${escHtml(item.videoId)}" data-title="${escHtml(item.title)}" data-channel="${escHtml(item.channel)}" data-thumb="${escHtml(item.thumbnail)}" data-mode="now">Cast</button>
               </div>
             </div>
           `).join('');
@@ -1136,30 +1134,30 @@
     });
 
     ytBtn.addEventListener('click', () => {
-      ytBtn.textContent = "⏳ Launching...";
+      ytBtn.textContent = "Launching...";
       apiFetch('/api/youtube', { method: 'POST' })
         .then(() => {
-          ytBtn.innerHTML = "<span>📺</span><span>YouTube TV</span>";
+          ytBtn.innerHTML = "<span>YouTube TV</span>";
           fetchStatus();
         });
     });
 
     amazonBtn.addEventListener('click', () => {
-      amazonBtn.textContent = "⏳ Launching...";
+      amazonBtn.textContent = "Launching...";
       apiFetch('/api/amazon', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({})
       })
         .then(() => {
-          amazonBtn.innerHTML = "<span>📦</span><span>Prime Video</span>";
+          amazonBtn.innerHTML = "<span>Prime Video</span>";
           fetchStatus();
         });
     });
 
     if (amazonLoginBtn) {
       amazonLoginBtn.addEventListener('click', () => {
-        amazonLoginBtn.textContent = "⏳ Opening...";
+        amazonLoginBtn.textContent = "Opening...";
         apiFetch('/api/amazon/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1167,28 +1165,28 @@
         })
           .then(r => r.json())
           .then(res => {
-            amazonLoginBtn.textContent = "🔑 Prime Sign-In (Windowed)";
+            amazonLoginBtn.textContent = "Prime Sign-In (Windowed)";
             if (res.message) showToast(res.message);
             fetchStatus();
           })
           .catch(() => {
-            amazonLoginBtn.textContent = "🔑 Prime Sign-In (Windowed)";
+            amazonLoginBtn.textContent = "Prime Sign-In (Windowed)";
           });
       });
     }
 
     if (exitLoginBtn) {
       exitLoginBtn.addEventListener('click', () => {
-        exitLoginBtn.textContent = "⏳ Restoring Kiosk...";
+        exitLoginBtn.textContent = "Restoring Kiosk...";
         apiFetch('/api/kiosk/exit-login', { method: 'POST' })
           .then(r => r.json())
           .then(res => {
-            exitLoginBtn.textContent = "✅ Done Signing In (Return to Kiosk)";
+            exitLoginBtn.textContent = "Done Signing In (Return to Kiosk)";
             if (res.message) showToast(res.message);
             fetchStatus();
           })
           .catch(() => {
-            exitLoginBtn.textContent = "✅ Done Signing In (Return to Kiosk)";
+            exitLoginBtn.textContent = "Done Signing In (Return to Kiosk)";
           });
       });
     }
@@ -1223,15 +1221,15 @@
           if (data.state === 'playing') {
             statusTag.textContent = data.loginMode ? "Windowed Sign-In" : "Playing on TV";
             statusTag.style.color = data.loginMode ? "#fde047" : "#22c55e";
-            btnPlayPause.textContent = "⏸️";
+            btnPlayPause.textContent = "Pause";
           } else if (data.state === 'paused') {
             statusTag.textContent = "Paused";
             statusTag.style.color = "#eab308";
-            btnPlayPause.textContent = "▶️";
+            btnPlayPause.textContent = "Play";
           } else {
             statusTag.textContent = "Ambient Standby";
             statusTag.style.color = "#a855f7";
-            btnPlayPause.textContent = "▶️";
+            btnPlayPause.textContent = "Play";
           }
 
           if (data.stream) {
@@ -1261,7 +1259,7 @@
 
           if (typeof data.volume === 'number') {
             volBar.value = data.volume;
-            btnMute.textContent = data.muted || data.volume === 0 ? "🔇" : "🔊";
+            btnMute.textContent = data.muted || data.volume === 0 ? "Unmute" : "Mute";
           }
 
           if (data.codeVersion && data.codeVersion.shortSha && otaVersionLabel) {
@@ -1272,7 +1270,7 @@
             historyContainer.innerHTML = data.history.map(item => `
               <div class="history-item" data-url="${escHtml(item.url)}" data-title="${escHtml(item.title)}" data-source="${escHtml(item.source || '')}">
                 <div class="history-title">${escHtml(item.title)}</div>
-                <div class="history-btn">🚀 Cast</div>
+                <div class="history-btn">Cast</div>
               </div>
             `).join('');
           }
@@ -1295,13 +1293,13 @@
     function renderAutostart(enabled, configured = true) {
       if (!autostartBtn) return;
       if (!configured) {
-        autostartBtn.textContent = '🔁 Start on Boot: N/A';
+        autostartBtn.textContent = 'Start on Boot: N/A';
         autostartBtn.disabled = true;
         return;
       }
       autostartEnabled = !!enabled;
       autostartBtn.disabled = false;
-      autostartBtn.textContent = autostartEnabled ? '🔁 Start on Boot: ON' : '⏸️ Start on Boot: OFF';
+      autostartBtn.textContent = autostartEnabled ? 'Start on Boot: ON' : 'Start on Boot: OFF';
       autostartBtn.style.borderColor = autostartEnabled ? 'rgba(34,197,94,0.45)' : 'rgba(255,255,255,0.12)';
     }
     if (autostartBtn) {
@@ -1337,7 +1335,7 @@
 
     if (otaUpdateBtn) {
       otaUpdateBtn.addEventListener('click', () => {
-        otaUpdateBtn.textContent = "⏳ Checking GitHub...";
+        otaUpdateBtn.textContent = "Checking GitHub...";
         otaUpdateBtn.disabled = true;
         apiFetch('/api/update', {
           method: 'POST',
@@ -1348,21 +1346,21 @@
           .then(res => {
             if (res.updated) {
               showToast(`Updated to ${res.shortSha}! Restarting receiver...`);
-              otaUpdateBtn.textContent = "✅ Updated!";
+              otaUpdateBtn.textContent = "Updated!";
               setTimeout(() => {
-                otaUpdateBtn.textContent = "🔄 Check for Updates";
+                otaUpdateBtn.textContent = "Check for Updates";
                 otaUpdateBtn.disabled = false;
                 fetchStatus();
               }, 2500);
             } else {
               showToast(res.message || res.error || "Up to date");
-              otaUpdateBtn.textContent = "🔄 Check for Updates";
+              otaUpdateBtn.textContent = "Check for Updates";
               otaUpdateBtn.disabled = false;
             }
           })
           .catch(() => {
             showToast("Update check failed");
-            otaUpdateBtn.textContent = "🔄 Check for Updates";
+            otaUpdateBtn.textContent = "Check for Updates";
             otaUpdateBtn.disabled = false;
           });
       });
@@ -1376,9 +1374,9 @@
         const bookmarklet = `javascript:(function(){var v=document.querySelector('video');var u=(v&&v.currentSrc&&v.currentSrc.indexOf('blob:')!==0)?v.currentSrc:location.href;location.href='${origin}/?autocast='+encodeURIComponent(u)+'&page='+encodeURIComponent(location.href)+'&title='+encodeURIComponent(document.title);})();`;
         navigator.clipboard.writeText(bookmarklet).then(() => {
           showToast("Copied! Save a bookmark in Brave Mobile & paste this as the URL.");
-          copyBookmarkletBtn.textContent = "✅ Bookmarklet Copied!";
+          copyBookmarkletBtn.textContent = "Bookmarklet Copied!";
           setTimeout(() => {
-            copyBookmarkletBtn.textContent = "📋 Copy 1-Tap Cast Bookmarklet";
+            copyBookmarkletBtn.textContent = "Copy 1-Tap Cast Bookmarklet";
           }, 3000);
         }).catch(() => {
           prompt("Copy this bookmarklet URL and save it as a bookmark named 'Cast to TV' in Brave Mobile:", bookmarklet);

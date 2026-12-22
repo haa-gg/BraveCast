@@ -38,7 +38,7 @@ $installDir = Join-Path $env:LocalAppData "BraveCast\receiver"
 # 1. Ask for TV Name in GUI mode
 if ($Gui -and [string]::IsNullOrWhiteSpace($Name)) {
     $Name = [Microsoft.VisualBasic.Interaction]::InputBox(
-        "Welcome to BraveCast! 🦁📺`n`nDesigned for a spare TV computer (not your daily-driver PC). Installing configures:`n• Private network profile & firewall ports (8099-8114, UDP 1900)`n• Disables Windows SSDPSRV so YouTube DIAL discovery works`n• Prevents sleep/lid-suspend while plugged into AC power`n• Registers a logon Scheduled Task (reversible via windows\uninstall.ps1)`n`nWhat would you like to name this TV receiver?",
+        "Welcome to BraveCast!`n`nDesigned for a spare TV computer (not your daily-driver PC). Installing configures:`n- Private network profile & firewall ports (8099-8114, UDP 1900)`n- Disables Windows SSDPSRV so YouTube DIAL discovery works`n- Prevents sleep/lid-suspend while plugged into AC power`n- Registers a logon Scheduled Task (reversible via windows\uninstall.ps1)`n`nWhat would you like to name this TV receiver?",
         "Install BraveCast",
         "BraveCast (PC)"
     )
@@ -184,7 +184,7 @@ try {
     Write-Host "`nBraveCast is running as '$Name' at $remoteUrl" -ForegroundColor Green
     if ($Gui) {
         Start-Process $remoteUrl
-        Show-Box "BraveCast is now running in the background and will start automatically when you log in!`n`nCast Target Name: $Name`nPhone Jam Remote: $remoteUrl" "BraveCast Installed! 🎉"
+        Show-Box "BraveCast is now running in the background and will start automatically when you log in!`n`nCast Target Name: $Name`nWeb Remote: $remoteUrl" "BraveCast Installed"
     }
 } catch {
     Show-Box "BraveCast task was registered, but port 8099 did not respond yet." "BraveCast Setup" "Warning"

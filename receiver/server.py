@@ -467,7 +467,7 @@ def bind_http_server(host, preferred_port, handler_cls, strict=False, span=15):
             server = ThreadingHTTPServer((host, port), handler_cls)
             actual_port = server.server_address[1]
             if actual_port != int(preferred_port):
-                print(f"⚠️ Port {preferred_port} in use — dynamically swapped to port {actual_port}")
+                print(f"[server] Port {preferred_port} in use — dynamically swapped to port {actual_port}")
             return server, actual_port
         except OSError as e:
             last_err = e
@@ -490,7 +490,7 @@ def launch_brave_kiosk(url, is_youtube=True, kiosk=True, wake=True):
             brave_bin = ps.ensure_browser()
             chosen_cdp = find_free_port(CDP_PORT, host="127.0.0.1")
             if chosen_cdp != CDP_PORT:
-                print(f"⚠️ CDP port {CDP_PORT} in use — swapped to {chosen_cdp}")
+                print(f"[kiosk] CDP port {CDP_PORT} in use — swapped to {chosen_cdp}")
                 CDP_PORT = chosen_cdp
                 autopilot.port = chosen_cdp
 
@@ -792,7 +792,7 @@ def stop_playback_quietly(reason="TV input swapped"):
     global _tv_guard_blocked
     with _kiosk_lock:
         _tv_guard_blocked = True
-        print(f"🔇 [tv-guard] Stopping playback quietly: {reason}")
+        print(f"[tv-guard] Stopping playback quietly: {reason}")
         autopilot.prepare_for_cast(video_id=None, is_youtube=False)
         state_mgr.broadcast("CONTROL", {"action": "stop", "value": None}, receivers_only=True)
         ps.kill_kiosk(KIOSK_DIR)
@@ -979,7 +979,7 @@ class DialSsdpServer(threading.Thread):
                 continue
 
     def run(self):
-        print(f"📡 DIAL SSDP Responder listening on {self.mcast_group}:{self.mcast_port}...")
+        print(f"[dial] SSDP Responder listening on {self.mcast_group}:{self.mcast_port}...")
         threading.Thread(target=self._notify_loop, daemon=True).start()
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
@@ -995,7 +995,7 @@ class DialSsdpServer(threading.Thread):
             sock.settimeout(45.0)
             self._refresh_multicast_membership(sock)
         except Exception as e:
-            print(f"⚠️ Could not bind SSDP port 1900: {e}")
+            print(f"[dial] Could not bind SSDP port 1900: {e}")
             return
 
         last_igmp_refresh = time.time()
@@ -1048,7 +1048,7 @@ class BraveCastHandler(BaseHTTPRequestHandler):
         if path.startswith("/apps/"):
             return False
         if origin and not is_allowed_origin(origin, path):
-            print(f"⛔ Blocked disallowed Origin {origin!r} on {path}")
+            print(f"[security] Blocked disallowed Origin {origin!r} on {path}")
             self.close_connection = True
             self.send_json({"error": "Origin not allowed"}, 403)
             return True
@@ -1644,7 +1644,7 @@ def _schedule_restart(delay=1.0):
     """Gracefully replace the running daemon process with the newly updated code."""
     def _do_restart():
         time.sleep(delay)
-        print("🔄 [ota] Restarting BraveCast daemon with updated code...")
+        print("[ota] Restarting BraveCast daemon with updated code...")
         try:
             if _HTTP_SERVER:
                 _HTTP_SERVER.socket.close()
@@ -1676,7 +1676,7 @@ def _maintenance_loop():
                 else:
                     info = updater.check_for_update()
                     if info.get("updateAvailable"):
-                        print(f"ℹ️ [ota] Update available on GitHub: {info.get('remote', {}).get('shortSha')} (set BRAVECAST_AUTO_UPDATE=1 or click Update in Web Remote)")
+                        print(f"[ota] Update available on GitHub: {info.get('remote', {}).get('shortSha')} (set BRAVECAST_AUTO_UPDATE=1 or click Update in Web Remote)")
             else:
                 # Playback is active right now; check again in 30 minutes when TV may be idle
                 sleep_sec = 1800
@@ -1698,8 +1698,8 @@ def main():
     except OSError:
         pass
 
-    print(f"🚀 Starting BraveCast Receiver & DIAL Server on port {PORT}...")
-    print(f"🏠 Local IP: {LOCAL_IP}")
+    print(f"[server] Starting BraveCast Receiver & DIAL Server on port {PORT}...")
+    print(f"[server] Local IP: {LOCAL_IP}")
     caffeinate_proc = start_caffeinate()
 
     threading.Thread(target=_maintenance_loop, daemon=True).start()

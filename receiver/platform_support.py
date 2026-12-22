@@ -112,7 +112,7 @@ def find_browser():
             found = shutil.which(name)
             if found:
                 if not _warned_chromium:
-                    print("⚠️ Brave not found - falling back to Chromium (no Brave Shields ad blocking).")
+                    print("[browser] Brave not found - falling back to Chromium (no Brave Shields ad blocking).")
                     _warned_chromium = True
                 return found
 
@@ -148,7 +148,7 @@ def ensure_browser(auto_install=None):
         import tempfile
         import urllib.request
 
-        print("📥 Brave Browser not detected — downloading & installing Brave automatically...")
+        print("[browser] Brave Browser not detected — downloading & installing Brave automatically...")
         try:
             if IS_MAC:
                 tmp_dmg = os.path.join(tempfile.gettempdir(), f"bravecast_brave_{os.getpid()}.dmg")
@@ -174,7 +174,7 @@ def ensure_browser(auto_install=None):
                                 if os.path.exists(dest_app):
                                     shutil.rmtree(dest_app, ignore_errors=True)
                                 shutil.copytree(src_app, dest_app, symlinks=True)
-                                print(f"✅ Installed Brave Browser to {dest_app}")
+                                print(f"[browser] Installed Brave Browser to {dest_app}")
                                 break
                             except OSError:
                                 continue
@@ -222,7 +222,7 @@ def ensure_browser(auto_install=None):
                             timeout=180,
                         )
         except Exception as e:
-            print(f"⚠️ Auto-install of Brave Browser failed: {e}")
+            print(f"[browser] Auto-install of Brave Browser failed: {e}")
 
     return find_browser()
 

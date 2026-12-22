@@ -18,5 +18,5 @@ if [ -d "$INSTALL_DIR" ]; then
   echo "Removed $INSTALL_DIR"
 fi
 
-echo "✅ BraveCast has been uninstalled."
+echo "BraveCast has been uninstalled."
 
