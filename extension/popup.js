@@ -1,4 +1,4 @@
-// Stream Caster Popup Controller
+// BraveCast Extension Popup Controller
 
 const DEFAULT_HOST = "http://localhost:8099";
 const PORT_FALLBACKS = [8099, 8100, 8101, 8102, 8103, 8104, 8105];

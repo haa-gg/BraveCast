@@ -692,7 +692,7 @@ def build_stream_item(data):
 
 def play_stream_item(stream_info):
     """
-    Aggressively bump whatever is currently on the TV (Prime Video, Movy.sx, YouTube,
+    Aggressively bump whatever is currently on the TV (Prime Video, YouTube,
     HLS stream, Spotify, or windowed sign-in) straight to `stream_info`.
     """
     global _cast_generation, _last_cast_at, _last_wake_at, _tv_guard_blocked
@@ -729,7 +729,7 @@ def play_stream_item(stream_info):
             else:
                 launch_brave_kiosk(yt_url, is_youtube=True)
         elif stream_info.get("source") == "webpage":
-            # Open the streaming site directly in Brave Kiosk (kills YouTube/Prime/Movy cleanly first)
+            # Open the streaming site directly in Brave Kiosk (kills YouTube/Prime cleanly first)
             autopilot.prepare_for_cast(video_id=None, is_youtube=False)
             state_mgr.update_status({
                 "state": "playing",

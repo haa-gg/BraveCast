@@ -38,7 +38,7 @@ $installDir = Join-Path $env:LocalAppData "BraveCast\receiver"
 # 1. Ask for TV Name in GUI mode
 if ($Gui -and [string]::IsNullOrWhiteSpace($Name)) {
     $Name = [Microsoft.VisualBasic.Interaction]::InputBox(
-        "Welcome to BraveCast! 🦁📺`n`nWhat would you like to name this TV receiver?",
+        "Welcome to BraveCast! 🦁📺`n`nDesigned for a spare TV computer (not your daily-driver PC). Installing configures:`n• Private network profile & firewall ports (8099-8114, UDP 1900)`n• Disables Windows SSDPSRV so YouTube DIAL discovery works`n• Prevents sleep/lid-suspend while plugged into AC power`n• Registers a logon Scheduled Task (reversible via windows\uninstall.ps1)`n`nWhat would you like to name this TV receiver?",
         "Install BraveCast",
         "BraveCast (PC)"
     )
@@ -130,18 +130,23 @@ Copy-Item -Path "$srcReceiver\*" -Destination $installDir -Recurse -Force
 $server = Join-Path $installDir "server.py"
 
 # 5. Set network profile to Private (so phones can discover DIAL/HTTP on LAN) & open Firewall
+Write-Host "==> Configuring Private network profile, firewall (8099-8114/TCP, 1900/UDP), and SSDPSRV..."
 Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq "Public" } | ForEach-Object {
-    try { Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private -ErrorAction SilentlyContinue } catch {}
+    try {
+        Write-Host "    Setting interface '$($_.Name)' from Public -> Private for LAN discovery"
+        Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private -ErrorAction SilentlyContinue
+    } catch {}
 }
 Get-NetFirewallRule -DisplayName "BraveCast*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 New-NetFirewallRule -DisplayName "BraveCast HTTP (TCP 8099-8114)" -Direction Inbound -Protocol TCP -LocalPort 8099-8114 -Action Allow -Profile Private,Domain | Out-Null
 New-NetFirewallRule -DisplayName "BraveCast DIAL/SSDP (UDP 1900)" -Direction Inbound -Protocol UDP -LocalPort 1900 -Action Allow -Profile Private,Domain | Out-Null
-# Prevent Windows SSDPSRV from hijacking UDP 1900 multicast packets on reboot
+# Prevent Windows SSDPSRV from hijacking UDP 1900 multicast packets on reboot (restored by uninstall.ps1)
 Stop-Service SSDPSRV -Force -ErrorAction SilentlyContinue
 Set-Service SSDPSRV -StartupType Disabled -ErrorAction SilentlyContinue
 
 # 5b. Keep AC-plugged TV laptop awake to catch casts (no AC sleep/hibernate, lid-close stays on).
 #     Battery (DC) keep-awake is off by default; opt in with -KeepAwakeOnBattery.
+Write-Host "==> Disabling AC sleep/hibernate/lid-close suspend for TV appliance mode..."
 try {
     powercfg /change standby-timeout-ac 0 | Out-Null
     powercfg /change hibernate-timeout-ac 0 | Out-Null

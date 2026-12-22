@@ -332,7 +332,7 @@
           <span>Ready to Cast</span>
         </div>
         <div class="inst-desc">
-          Cast from the YouTube app on your phone, click <strong>"Cast to TV"</strong> in your Stream Caster extension, or open the Web Remote.
+          Cast from the YouTube app on your phone, click <strong>"Cast to TV"</strong> in the BraveCast browser extension, or open the Web Remote.
         </div>
       </div>
 
@@ -478,7 +478,7 @@
         .catch(() => stopPlayback());
     }
 
-    // Load stream (supports direct HLS/MP4 and /api/proxy for Referer/CORS-protected sites like Ramoflix/VidSrc)
+    // Load stream (supports direct HLS/MP4 and /api/proxy for Referer/CORS-protected origins)
     function loadStream(stream, forceProxy = false) {
       currentStream = stream;
       const rawUrl = stream.url || '';

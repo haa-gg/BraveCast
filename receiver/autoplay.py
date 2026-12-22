@@ -617,7 +617,7 @@ class YouTubeAutopilot(threading.Thread):
         return True
 
     def web_cinema_alive(self):
-        """True if a generic Web Cinema page (e.g. Ramoflix, Twitch, Vimeo) is open in the kiosk."""
+        """True if a generic Web Cinema page (e.g. Prime Video, Twitch, Vimeo) is open in the kiosk."""
         try:
             return any(self._is_web_cinema_target(t) for t in list_targets(self.port))
         except Exception:
@@ -719,7 +719,7 @@ class YouTubeAutopilot(threading.Thread):
         return None, None
 
     def _tick_web_cinema(self, c, epoch=0):
-        """Manage generic web streaming sites (e.g. ramoflix.com, movy.sx, primevideo, Twitch) in Brave Kiosk."""
+        """Manage generic web streaming sites (e.g. Prime Video, Twitch, Vimeo) in Brave Kiosk."""
         if self.is_login_mode():
             # Keep cursor visible and page untouched while user signs in inside the windowed Brave-Kiosk profile
             try:

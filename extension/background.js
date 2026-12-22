@@ -1,5 +1,5 @@
-// Stream Caster 2.0 Background Service Worker
-// Automatically detects .m3u8, .mp4, obfuscated HLS playlists (VidSrc/Ramoflix/MegaCloud), and Content-Type media headers
+// BraveCast Extension Background Service Worker
+// Automatically detects .m3u8, .mp4, HLS playlists, and Content-Type media headers
 
 const NOISE_PATTERNS = [
   '.vtt', '.srt', '.woff', '.jpg', '.jpeg', '.png', '.gif', '.svg', '.css', '.js',
@@ -104,7 +104,7 @@ chrome.webRequest.onBeforeRequest.addListener(
   []
 );
 
-// Also catch obfuscated HLS/MP4 streams (like Ramoflix / VidSrc / MegaCloud) by Content-Type header
+// Also catch obfuscated HLS/MP4 streams by Content-Type header
 chrome.webRequest.onHeadersReceived.addListener(
   function(details) {
     if (!details.responseHeaders || isNoiseUrl(details.url)) return;

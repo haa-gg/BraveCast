@@ -1,0 +1,7 @@
+# Exclude large README demo/install GIFs from release installer zips
+docs/*.gif export-ignore
+# Preserve LF in Unix shell scripts
+*.sh text eol=lf
+*.command text eol=lf
+# Preserve CRLF/UTF-8 script behavior cleanly on Windows
+*.bat text eol=crlf

@@ -4,7 +4,9 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Raspberry%20Pi-38bdf8?style=flat-square)](#quickstart-guide)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4ade80?style=flat-square)](LICENSE)
 
-> **Turn any old laptop, Mac mini, Windows PC, Linux box, or Raspberry Pi plugged into a TV into an ad-free YouTube & Spotify Cast receiver.** Plug it into your TV over HDMI, run the installer once, and anyone on your Wi-Fi can tap the regular **Cast** button in YouTube to watch without ads.
+> **Give old spare hardware a second life as a TV box.** Plug that dust-collecting old laptop, Mac mini, Windows PC, Linux box, or Raspberry Pi into your TV over HDMI, run the installer once, and anyone on your home Wi-Fi can tap the regular **Cast** button in YouTube to watch without pre-roll or mid-roll ads.
+>
+> **Built for a dedicated TV machine (not your main daily-driver computer):** To behave like an always-ready streaming stick, the installers keep AC-plugged machines awake, open local Cast/HTTP ports, launch a full-screen Brave kiosk window on cast, and (on Windows) disable `SSDPSRV` + switch active profiles to Private so phones can discover it. Everything is reversible with the included `uninstall` scripts.
 
 ![BraveCast Demo — casting from Chrome straight to an ad-free Brave Kiosk TV](docs/bravecast-demo.gif)
 
@@ -12,7 +14,7 @@
 
 ## What It Does (In Plain English)
 
-* **Cast from the regular YouTube app with no ads:** Tap **Cast** on iPhone, Android, or Chrome and pick **`BraveCast`** (e.g. `BraveCast (Mac)` / `BraveCast (PC)` / `BraveCast (Pi)`). BraveCast opens YouTube's full-screen TV mode inside Brave with built-in ad blocking.
+* **Cast from the regular YouTube app without pre-roll/mid-roll ads:** Tap **Cast** on iPhone, Android, or Chrome and pick **`BraveCast`** (e.g. `BraveCast (Mac)` / `BraveCast (PC)` / `BraveCast (Pi)`). BraveCast opens YouTube's full-screen TV mode inside Brave Shields (with an auto-skip fallback if an ad ever slips through).
 * **No annoying queues — casting bumps the TV immediately:** Anyone on your Wi-Fi can cast from YouTube or open the **Web Remote** (`http://<ip>:8099/`) to search YouTube / Prime Video and take over playback.
 * **Stops automatically when you switch TV inputs:** If you flip your TV over to a game console or cable box, BraveCast notices the HDMI audio drop and stops playback so your laptop doesn't keep blasting audio out of its own speakers.
 * **Zero babysitting:** Wakes the TV/screen on cast, skips the signed-out **"Watch as guest"** prompt, autoplays the next video, and starts automatically when the computer reboots.
@@ -48,13 +50,13 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
 <details>
 <summary>Manual / OS-Specific Setup & Options</summary>
 
-* **macOS CLI:** `bash macos/install.sh --name "BraveCast (Mac)"` *(pass `--no-install-brave` to skip Brave install; remove with `bash macos/uninstall.sh`)*.
-* **Windows Administrator PowerShell:** `powershell -ExecutionPolicy Bypass -File windows\install.ps1` *(opt in to `-KeepAwakeOnBattery` to also keep the laptop awake with the lid closed while unplugged—off by default; remove with `windows\uninstall.ps1`)*.
+* **macOS CLI:** `bash macos/install.sh --name "BraveCast (Mac)"` *(pass `--no-install-brave` to skip Brave install, or `--disable-os-updates` on a dedicated TV Mac to suppress macOS/App Store update prompts; remove with `bash macos/uninstall.sh`)*.
+* **Windows Administrator PowerShell:** `powershell -ExecutionPolicy Bypass -File windows\install.ps1` *(opt in to `-KeepAwakeOnBattery` to also keep the laptop awake with the lid closed while unplugged—off by default; remove and restore `SSDPSRV` with `windows\uninstall.ps1`)*.
 * **Linux / Raspberry Pi (64-bit OS recommended):**
   ```bash
   bash linux/install.sh --autologin
   ```
-  Installs `python3`, `curl`, `cec-utils`, `v4l-utils` (`cec-ctl`), `pulseaudio-utils`, `x11-xserver-utils`, `xdotool`, `wlr-randr`, and Brave (via `dl.brave.com/install.sh` on 64-bit unless `--no-install-brave`), opens `ufw` if active, and registers a `bravecast` `systemd --user` service (`journalctl --user -u bravecast -f`).
+  Installs `python3`, `curl`, `cec-utils`, `v4l-utils` (`cec-ctl`), `pulseaudio-utils`, `x11-xserver-utils`, `xdotool`, `wlr-randr`, and Brave (via `curl -fsS https://dl.brave.com/install.sh | sh` on 64-bit unless `--no-install-brave`), enables `loginctl enable-linger`, disables screen blanking (and enables desktop autologin with `--autologin` on Pi), opens `ufw` if active, and registers a `bravecast` `systemd --user` service (`journalctl --user -u bravecast -f`).
 * **Run directly without installing:**
   ```bash
   python3 receiver/server.py
@@ -79,7 +81,7 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
 
 ### Optional: Spotify Connect & Browser Extension
 * **Spotify Connect:** Install `librespot` (macOS/Linux/Windows) with `--onevent` pointing at `receiver/on_spotify_event.sh` (or `.ps1` on Windows).
-* **BraveCast Extension (`extension/`):** Load unpacked in `brave://extensions` to cast detected `.m3u8`/`.mp4` streams or Prime Video tabs directly from your desktop browser. *(Defaults to `http://localhost:8099` and can be pointed at any LAN/Tailscale IP via its ⚙️ settings; if your receiver swaps off `8099`, it automatically probes `8099–8105`.)*
+* **BraveCast Extension (`extension/`):** Completely optional—YouTube casting does **not** need any browser extension. Load unpacked in `brave://extensions` only if you want to cast `.m3u8`/`.mp4` streams or Prime Video tabs directly from your desktop browser (it requests `webRequest` + `<all_urls>` solely to detect playable stream URLs locally; defaults to `http://localhost:8099` and probes `8099–8105` or any LAN/Tailscale IP configured in ⚙️ settings).
 
 ---
 
@@ -154,7 +156,7 @@ BraveCast/
 ├── macos/                        # Automated macOS LaunchAgent installer & uninstaller
 ├── linux/                        # Automated Linux / Raspberry Pi systemd installer & uninstaller
 ├── windows/                      # Automated Windows Scheduled Task installer & uninstaller
-├── extension/                    # Optional Stream Caster MV3 extension (HLS/MP4 & Prime Video)
+├── extension/                    # Optional BraveCast MV3 extension (HLS/MP4 & Prime Video)
 ├── scripts/
 │   ├── deploy_remote.sh          # Helper to sync receiver/ to a remote macOS box over SSH
 │   └── qa_pi_docker.sh           # ARM64 Debian Bookworm Docker E2E QA runner
@@ -187,9 +189,11 @@ BraveCast/
 
 ## Known Limitations
 
+* **DIAL protocol vs. proprietary Google Cast (Cast v2):** BraveCast implements **YouTube's native DIAL discovery & launch protocol** (`SSDP /dd.xml` + `/apps/YouTube`), which is why the mobile YouTube apps and Chrome's Cast button find it out of the box without proprietary Google hardware keys. Apps that only support encrypted Google Cast v2 (such as Netflix or Disney+ mobile apps) won't list BraveCast—use the Web Remote or browser extension for other web video sources.
 * **YouTube TV (`youtube.com/tv`) changes:** BraveCast uses a Smart-TV User-Agent and DOM/CDP hooks. If YouTube updates its Leanback layout or retires a User-Agent, run `python3 receiver/doctor.py` to diagnose; `doctor.py` automatically falls forward through ranked Smart-TV User-Agents.
+* **Ad blocking scope:** BraveCast relies on Brave Shields inside the kiosk window to strip YouTube pre-roll and mid-roll ads (and auto-skips if one slips past stale filter lists). It does not bundle SponsorBlock for in-video creator sponsor reads.
 * **Prime Video / DRM sites:** Widevine DRM requires a headed Brave window and an initial sign-in via **Prime Sign-In (Windowed)**. Arbitrary third-party websites with custom anti-bot walls or non-standard players are not guaranteed to work.
-* **Unsigned installers:** `Install BraveCast.app` and `Install BraveCast (Windows).bat` are not notarized/EV-signed, so macOS Gatekeeper or Windows SmartScreen may show a first-run warning.
+* **Unsigned installers:** `Install BraveCast.app` and `Install BraveCast (Windows).bat` are not notarized/EV-signed, so macOS Sequoia/Sonoma Gatekeeper (which may require **System Settings → Privacy & Security → Open Anyway**) or Windows SmartScreen may show a first-run warning. Inspect the plain-text scripts directly or run `python3 receiver/server.py` without installing.
 
 ---
 

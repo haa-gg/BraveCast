@@ -2,13 +2,14 @@
 # BraveCast - macOS Installer (Supports both GUI Double-Click and Terminal CLI)
 #
 #   GUI mode (Finder double-click):  bash macos/install.sh --gui
-#   Terminal mode:                   bash macos/install.sh [--name "Bedroom TV"] [--install-brave] [--install-spotify]
+#   Terminal mode:                   bash macos/install.sh [--name "BraveCast (Mac)"] [--install-brave] [--install-spotify] [--disable-os-updates]
 
 set -euo pipefail
 
 GUI_MODE=0
 INSTALL_BRAVE=1
 INSTALL_SPOTIFY=0
+DISABLE_OS_UPDATES=0
 TV_NAME="${BRAVECAST_NAME:-}"
 
 while [ $# -gt 0 ]; do
@@ -17,6 +18,7 @@ while [ $# -gt 0 ]; do
     --install-brave) INSTALL_BRAVE=1; shift ;;
     --no-install-brave) INSTALL_BRAVE=0; shift ;;
     --install-spotify) INSTALL_SPOTIFY=1; shift ;;
+    --disable-os-updates) DISABLE_OS_UPDATES=1; shift ;;
     --name) TV_NAME="${2:-}"; shift 2 ;;
     *) shift ;;
   esac
@@ -73,7 +75,7 @@ gui_notify() {
 if [ "$GUI_MODE" -eq 1 ] && [ -z "$TV_NAME" ]; then
   TV_NAME="$(osascript -e '
     try
-      set d to display dialog "Welcome to BraveCast! 🦁📺\n\nThis will set up your Mac as an ad-free YouTube & media receiver with BraveCast Jam.\n\nWhat would you like to name this receiver?" default answer "BraveCast (Mac)" with title "Install BraveCast" buttons {"Cancel", "Install 🚀"} default button "Install 🚀"
+      set d to display dialog "Welcome to BraveCast! 🦁📺\n\nBuilt for a spare Mac plugged into your TV (not a daily-driver workstation): this installs the background receiver, launches Brave in kiosk mode when you cast, and starts on login.\n\nWhat would you like to name this receiver?" default answer "BraveCast (Mac)" with title "Install BraveCast" buttons {"Cancel", "Install 🚀"} default button "Install 🚀"
       return text returned of d
     on error
       return "__CANCELLED__"
@@ -91,7 +93,7 @@ TV_NAME="${TV_NAME:-BraveCast (Mac)}"
 BRAVE_APP="/Applications/Brave Browser.app"
 if [ ! -d "$BRAVE_APP" ] && [ ! -d "$HOME/Applications/Brave Browser.app" ]; then
   if [ "$GUI_MODE" -eq 1 ]; then
-    if gui_confirm "Brave Browser Required" "Brave Browser was not found in /Applications.\n\nBraveCast uses Brave Shields to block 100% of YouTube pre-roll and mid-roll ads.\n\nDownload and install Brave automatically now?" "Download & Install"; then
+    if gui_confirm "Brave Browser Required" "Brave Browser was not found in /Applications.\n\nBraveCast uses Brave Shields to block YouTube pre-roll and mid-roll ads.\n\nDownload and install Brave automatically now?" "Download & Install"; then
       INSTALL_BRAVE=1
     fi
   fi
@@ -213,11 +215,14 @@ SPLIST
   launchctl load -w "$SPOT_PLIST"
 fi
 
-# 5b. Suppress macOS OS/App Store update popups on kiosk/TV Macs
-defaults write com.apple.SoftwareUpdate AutomaticCheckEnabled -bool false 2>/dev/null || true
-defaults write com.apple.SoftwareUpdate AutomaticDownload -bool false 2>/dev/null || true
-defaults write com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool false 2>/dev/null || true
-defaults write com.apple.commerce AutoUpdate -bool false 2>/dev/null || true
+# 5b. Optional: suppress macOS OS/App Store update popups on dedicated kiosk/TV Macs (--disable-os-updates)
+if [ "$DISABLE_OS_UPDATES" -eq 1 ]; then
+  echo "==> Disabling automatic macOS/App Store update checks (--disable-os-updates)"
+  defaults write com.apple.SoftwareUpdate AutomaticCheckEnabled -bool false 2>/dev/null || true
+  defaults write com.apple.SoftwareUpdate AutomaticDownload -bool false 2>/dev/null || true
+  defaults write com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool false 2>/dev/null || true
+  defaults write com.apple.commerce AutoUpdate -bool false 2>/dev/null || true
+fi
 
 # 6. Verify Receiver is Live
 echo "==> Waiting for BraveCast daemon on port 8099..."
