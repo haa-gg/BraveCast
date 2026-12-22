@@ -61,22 +61,22 @@ jobs:
 
       - name: Run Linux/Pi installer and headless DIAL/CDP cast smoke test
         run: |
-          mkdir -p /tmp/pi_bin
           : > /tmp/pi_spy.log
-          cat > /tmp/pi_bin/raspi-config << 'SH'
+          chmod 666 /tmp/pi_spy.log
+          sudo tee /usr/local/bin/raspi-config >/dev/null << 'SH'
           #!/usr/bin/env bash
           echo "raspi-config $*" >> /tmp/pi_spy.log
           SH
-          cat > /tmp/pi_bin/cec-client << 'SH'
+          sudo tee /usr/local/bin/cec-client >/dev/null << 'SH'
           #!/usr/bin/env bash
           cat > /tmp/cec_stdin.tmp
           echo "cec-client $* :: $(tr '\n' ';' < /tmp/cec_stdin.tmp)" >> /tmp/pi_spy.log
           SH
-          cat > /tmp/pi_bin/cec-ctl << 'SH'
+          sudo tee /usr/local/bin/cec-ctl >/dev/null << 'SH'
           #!/usr/bin/env bash
           echo "cec-ctl $*" >> /tmp/pi_spy.log
           SH
-          cat > /tmp/pi_bin/brave-browser << 'SH'
+          sudo tee /usr/local/bin/brave-browser >/dev/null << 'SH'
           #!/usr/bin/env python3
           import http.server, json, signal, sys
           class H(http.server.BaseHTTPRequestHandler):
@@ -87,13 +87,15 @@ jobs:
           signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
           http.server.HTTPServer(("127.0.0.1", 9223), H).serve_forever()
           SH
-          chmod +x /tmp/pi_bin/*
-          export PATH="/tmp/pi_bin:$PATH"
+          sudo chmod +x /usr/local/bin/raspi-config /usr/local/bin/cec-client /usr/local/bin/cec-ctl /usr/local/bin/brave-browser
+          export PATH="/usr/local/bin:$PATH"
 
           bash linux/install.sh --autologin --no-install-brave
           test -f "$HOME/.config/systemd/user/bravecast.service"
           grep -q "raspi-config nonint do_blanking 1" /tmp/pi_spy.log
           grep -q "raspi-config nonint do_boot_behaviour B4" /tmp/pi_spy.log
+          systemctl --user is-active bravecast.service
+          systemctl --user stop bravecast.service
 
           Xvfb :0 -screen 0 1280x720x24 >/tmp/xvfb.log 2>&1 &
           XVFB_PID=$!
