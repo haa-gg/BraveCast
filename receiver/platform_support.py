@@ -641,34 +641,73 @@ def _get_windows_audio_output_info():
 
 
 def _get_linux_audio_output_info():
-    """Inspect default Linux audio sink via pactl (PulseAudio / PipeWire)."""
+    """Inspect default Linux audio sink via pactl (PulseAudio / PipeWire) or wpctl (WirePlumber)."""
+    ensure_display_env()
     pactl = shutil.which("pactl")
-    if not pactl:
-        return {"supported": False}
-    try:
-        sink = (_run([pactl, "get-default-sink"], capture_output=True, text=True, timeout=2).stdout or "").strip()
-        if not sink:
+    if pactl:
+        try:
+            sink = (_run([pactl, "get-default-sink"], capture_output=True, text=True, timeout=2).stdout or "").strip()
+            if not sink:
+                return {"supported": False}
+            sinks_out = (_run([pactl, "list", "sinks"], capture_output=True, text=True, timeout=2).stdout or "")
+            block = ""
+            for chunk in sinks_out.split("Sink #"):
+                if f"Name: {sink}" in chunk:
+                    block = chunk
+                    break
+            combined = (sink + "\n" + block).lower()
+            is_hdmi = any(k in combined for k in ("hdmi", "displayport", "iec958"))
+            is_headphones = any(k in combined for k in ("headphone", "headset", "bluez", "bluetooth"))
+            is_builtin_speaker = (not is_hdmi and not is_headphones and any(k in combined for k in ("speaker", "analog-output", "built-in", "internal")))
+            has_external = ("hdmi" in sinks_out.lower()) or ("displayport" in sinks_out.lower())
+            return {
+                "supported": True,
+                "name": sink,
+                "transport": "hdmi" if is_hdmi else "bltn",
+                "isBuiltinSpeaker": is_builtin_speaker,
+                "hasExternalAudio": has_external,
+            }
+        except Exception:
             return {"supported": False}
-        sinks_out = (_run([pactl, "list", "sinks"], capture_output=True, text=True, timeout=2).stdout or "")
-        block = ""
-        for chunk in sinks_out.split("Sink #"):
-            if f"Name: {sink}" in chunk:
-                block = chunk
-                break
-        combined = (sink + "\n" + block).lower()
-        is_hdmi = any(k in combined for k in ("hdmi", "displayport", "iec958"))
-        is_headphones = any(k in combined for k in ("headphone", "headset", "bluez", "bluetooth"))
-        is_builtin_speaker = (not is_hdmi and not is_headphones and any(k in combined for k in ("speaker", "analog-output", "built-in", "internal")))
-        has_external = ("hdmi" in sinks_out.lower()) or ("displayport" in sinks_out.lower())
-        return {
-            "supported": True,
-            "name": sink,
-            "transport": "hdmi" if is_hdmi else "bltn",
-            "isBuiltinSpeaker": is_builtin_speaker,
-            "hasExternalAudio": has_external,
-        }
-    except Exception:
-        return {"supported": False}
+
+    wpctl = shutil.which("wpctl")
+    if wpctl:
+        try:
+            status = (_run([wpctl, "status"], capture_output=True, text=True, timeout=2).stdout or "")
+            in_sinks = False
+            default_line = ""
+            all_sinks = []
+            for raw_line in status.splitlines():
+                stripped = raw_line.strip()
+                if "Sinks:" in stripped:
+                    in_sinks = True
+                    continue
+                if in_sinks:
+                    if not stripped or stripped.endswith(":") or "Sources:" in stripped or "Filters:" in stripped:
+                        if all_sinks:
+                            break
+                        continue
+                    all_sinks.append(stripped)
+                    if "*" in stripped:
+                        default_line = stripped
+            if not default_line:
+                return {"supported": False}
+            combined = default_line.lower()
+            all_text = "\n".join(all_sinks).lower()
+            is_hdmi = any(k in combined for k in ("hdmi", "displayport", "iec958"))
+            is_headphones = any(k in combined for k in ("headphone", "headset", "bluez", "bluetooth"))
+            is_builtin_speaker = (not is_hdmi and not is_headphones and any(k in combined for k in ("speaker", "analog", "built-in", "internal", "bcm2835")))
+            has_external = ("hdmi" in all_text) or ("displayport" in all_text)
+            return {
+                "supported": True,
+                "name": default_line,
+                "transport": "hdmi" if is_hdmi else "bltn",
+                "isBuiltinSpeaker": is_builtin_speaker,
+                "hasExternalAudio": has_external,
+            }
+        except Exception:
+            return {"supported": False}
+    return {"supported": False}
 
 
 def get_audio_output_info():
@@ -1040,7 +1079,7 @@ def get_autostart_enabled(plist_path=None):
     if IS_LINUX:
         if not shutil.which("systemctl"):
             return {"supported": False, "enabled": False, "platform": "linux", "configured": False}
-        res = _run(["systemctl", "--user", "is-enabled", "bravecast.service"], text=True)
+        res = _run(["systemctl", "--user", "is-enabled", "bravecast.service"], capture_output=True, text=True)
         out = ((res.stdout if res else "") or "").strip().lower()
         return {
             "supported": True,
@@ -1088,7 +1127,7 @@ def set_autostart_enabled(enabled, plist_path=None):
         if not shutil.which("systemctl"):
             return {"ok": False, "error": "systemctl not found", "enabled": False}
         action = "enable" if enabled else "disable"
-        res = _run(["systemctl", "--user", action, "bravecast.service"], text=True)
+        res = _run(["systemctl", "--user", action, "bravecast.service"], capture_output=True, text=True)
         if res and res.returncode == 0:
             return {"ok": True, "enabled": enabled, "platform": "linux"}
         err = ((res.stderr if res else "") or "").strip() or f"systemctl {action} failed"

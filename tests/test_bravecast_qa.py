@@ -423,6 +423,40 @@ class TestSecurityAndCrossPlatformGuards(unittest.TestCase):
             ps.set_windows_taskbar_visible(True)
         self.assertEqual(calls, [(101, 0), (202, 0), (101, 5), (202, 5)])
 
+    def test_linux_wpctl_fallback_and_autostart_capture(self):
+        wpctl_out = (
+            "Audio\n"
+            " ├─ Sinks:\n"
+            " │  *   42. Built-in Audio Analog Stereo [vol: 0.70]\n"
+            " │      43. vc4-hdmi-0 Digital Stereo [vol: 1.00]\n"
+            " └─ Sources:\n"
+        )
+        with mock.patch.object(ps, "IS_LINUX", True), \
+             mock.patch.object(ps, "ensure_display_env"), \
+             mock.patch.object(shutil, "which", side_effect=lambda cmd: "/usr/bin/wpctl" if cmd == "wpctl" else None), \
+             mock.patch.object(ps, "_run", return_value=subprocess.CompletedProcess(["wpctl"], 0, stdout=wpctl_out)):
+            info = ps._get_linux_audio_output_info()
+        self.assertTrue(info["supported"])
+        self.assertTrue(info["isBuiltinSpeaker"])
+        self.assertTrue(info["hasExternalAudio"])
+
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append((cmd, kwargs))
+            return subprocess.CompletedProcess(cmd, 0, stdout="enabled\n", stderr="")
+
+        with mock.patch.object(ps, "IS_MAC", False), \
+             mock.patch.object(ps, "IS_WINDOWS", False), \
+             mock.patch.object(ps, "IS_LINUX", True), \
+             mock.patch.object(shutil, "which", return_value="/usr/bin/systemctl"), \
+             mock.patch.object(ps, "_run", side_effect=fake_run):
+            st = ps.get_autostart_enabled()
+            tog = ps.set_autostart_enabled(True)
+        self.assertTrue(st["enabled"])
+        self.assertTrue(tog["ok"])
+        self.assertTrue(all(kw.get("capture_output") is True for _, kw in calls))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

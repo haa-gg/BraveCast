@@ -47,3 +47,90 @@ jobs:
 
       - name: Run messy-device QA test suite
         run: python -m unittest discover -s tests -p "test_*.py" -v
+
+  pi-arm64-e2e:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install headless X11 and test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb curl
+
+      - name: Run Linux/Pi installer and headless DIAL/CDP cast smoke test
+        run: |
+          mkdir -p /tmp/pi_bin
+          : > /tmp/pi_spy.log
+          cat > /tmp/pi_bin/raspi-config << 'SH'
+          #!/usr/bin/env bash
+          echo "raspi-config $*" >> /tmp/pi_spy.log
+          SH
+          cat > /tmp/pi_bin/cec-client << 'SH'
+          #!/usr/bin/env bash
+          cat > /tmp/cec_stdin.tmp
+          echo "cec-client $* :: $(tr '\n' ';' < /tmp/cec_stdin.tmp)" >> /tmp/pi_spy.log
+          SH
+          cat > /tmp/pi_bin/cec-ctl << 'SH'
+          #!/usr/bin/env bash
+          echo "cec-ctl $*" >> /tmp/pi_spy.log
+          SH
+          cat > /tmp/pi_bin/brave-browser << 'SH'
+          #!/usr/bin/env python3
+          import http.server, json, signal, sys
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+                  self.wfile.write(json.dumps([{"type": "page", "url": "https://www.youtube.com/tv"}]).encode())
+              def log_message(self, *a): pass
+          signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+          http.server.HTTPServer(("127.0.0.1", 9223), H).serve_forever()
+          SH
+          chmod +x /tmp/pi_bin/*
+          export PATH="/tmp/pi_bin:$PATH"
+
+          bash linux/install.sh --autologin --no-install-brave
+          test -f "$HOME/.config/systemd/user/bravecast.service"
+          grep -q "raspi-config nonint do_blanking 1" /tmp/pi_spy.log
+          grep -q "raspi-config nonint do_boot_behaviour B4" /tmp/pi_spy.log
+
+          Xvfb :0 -screen 0 1280x720x24 >/tmp/xvfb.log 2>&1 &
+          XVFB_PID=$!
+          trap "kill $XVFB_PID 2>/dev/null || true" EXIT
+          for _ in $(seq 1 20); do [ -S /tmp/.X11-unix/X0 ] && break; sleep 0.2; done
+
+          unset DISPLAY WAYLAND_DISPLAY || true
+          BRAVECAST_PORT=8099 BRAVECAST_CDP_PORT=9223 BRAVECAST_AUTOPLAY=0 BRAVECAST_AUTO_INSTALL_BROWSER=0 \
+            python3 receiver/server.py >/tmp/srv.log 2>&1 &
+          SRV_PID=$!
+          trap "kill $SRV_PID $XVFB_PID 2>/dev/null || true" EXIT
+
+          python3 - << 'PY'
+          import json, time, urllib.request
+          base = "http://127.0.0.1:8099"
+          for _ in range(30):
+              try:
+                  with urllib.request.urlopen(base + "/api/ping", timeout=2) as r:
+                      if r.status == 200: break
+              except Exception:
+                  time.sleep(0.25)
+          with urllib.request.urlopen(base + "/dd.xml", timeout=3) as r:
+              assert r.headers.get("Application-URL")
+          req = urllib.request.Request(base + "/apps/YouTube", data=b"v=dQw4w9WgXcQ", headers={"Content-Type": "text/plain"}, method="POST")
+          with urllib.request.urlopen(req, timeout=5) as r:
+              assert r.status == 201
+          for _ in range(20):
+              try:
+                  with urllib.request.urlopen("http://127.0.0.1:9223/json", timeout=2) as r:
+                      if json.loads(r.read()): break
+              except Exception:
+                  time.sleep(0.25)
+          else:
+              raise SystemExit("CDP 9223 did not respond")
+          req_stop = urllib.request.Request(base + "/apps/YouTube/run", method="DELETE")
+          with urllib.request.urlopen(req_stop, timeout=5) as r:
+              assert r.status in (200, 204)
+          PY
+          grep -q "cec-client" /tmp/pi_spy.log
+          grep -q "cec-ctl" /tmp/pi_spy.log

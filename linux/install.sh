@@ -42,8 +42,9 @@ if command -v apt-get >/dev/null 2>&1; then
   # Installed one by one so a package missing on your distro doesn't abort the rest.
   #   python3, curl   : the receiver itself
   #   cec-utils       : HDMI-CEC (wake TV + switch its input) - Raspberry Pi has real CEC hardware
+  #   pulseaudio-utils: pactl for TV audio fallback guard (PipeWire / PulseAudio)
   #   x11-xserver-utils / xdotool / wlr-randr : wake the screen and focus the window (X11 / Wayland)
-  for pkg in python3 curl cec-utils v4l-utils x11-xserver-utils xdotool wlr-randr; do
+  for pkg in python3 curl cec-utils v4l-utils pulseaudio-utils x11-xserver-utils xdotool wlr-randr; do
     sudo apt-get install -y -qq "$pkg" >/dev/null 2>&1 && echo "   ok   $pkg" || echo "   skip $pkg (not available)"
   done
 else
@@ -107,16 +108,39 @@ WantedBy=default.target
 UNIT
 
 # Linger = start at boot without anyone logging in; the receiver finds the desktop session when a cast arrives
-sudo loginctl enable-linger "$USER"
-systemctl --user daemon-reload
-systemctl --user enable --now bravecast.service
+if command -v loginctl >/dev/null 2>&1; then
+  sudo loginctl enable-linger "$USER" >/dev/null 2>&1 || true
+fi
 
-sleep 3
-if curl -fsS http://localhost:8099/api/ping >/dev/null 2>&1; then
-  IP="$(curl -fsS http://localhost:8099/api/ping | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d["name"], d["localIp"])')"
-  echo
-  echo "BraveCast is running: ${IP%% *}... -> http://${IP##* }:8099/"
-  echo "Logs: journalctl --user -u bravecast -f"
-else
-  echo "Receiver didn't answer on :8099. Check: journalctl --user -u bravecast -n 50"
+SYSTEMD_LIVE=0
+if command -v systemctl >/dev/null 2>&1 && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+  if systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user enable --now bravecast.service >/dev/null 2>&1; then
+    SYSTEMD_LIVE=1
+  fi
+fi
+
+if [ "$SYSTEMD_LIVE" -eq 0 ]; then
+  # Fresh SSH session before desktop login or container without systemd user bus: enable want-symlink directly
+  mkdir -p "$HOME/.config/systemd/user/default.target.wants"
+  ln -sf "$HOME/.config/systemd/user/bravecast.service" "$HOME/.config/systemd/user/default.target.wants/bravecast.service"
+  echo "   note: systemd --user session bus not active yet; enabled bravecast.service for next boot/login."
+fi
+
+if [ "$SYSTEMD_LIVE" -eq 1 ]; then
+  PING_JSON=""
+  for _ in 1 2 3 4 5; do
+    PING_JSON="$(curl -fsS http://localhost:8099/api/ping 2>/dev/null || true)"
+    [ -n "$PING_JSON" ] && break
+    sleep 1
+  done
+  if [ -n "$PING_JSON" ]; then
+    INFO="$(printf '%s' "$PING_JSON" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("name","BraveCast") + "|" + d.get("localIp","localhost"))')"
+    TV_NAME="${INFO%|*}"
+    TV_IP="${INFO##*|}"
+    echo
+    echo "BraveCast is running: $TV_NAME -> http://$TV_IP:8099/"
+    echo "Logs: journalctl --user -u bravecast -f"
+  else
+    echo "Receiver didn't answer on :8099. Check: journalctl --user -u bravecast -n 50"
+  fi
 fi
