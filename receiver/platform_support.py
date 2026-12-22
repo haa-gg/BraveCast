@@ -51,7 +51,7 @@ def is_raspberry_pi():
 
 
 def default_device_label():
-    """Suffix for the default cast-target name, e.g. 'Living Room TV (Pi)'."""
+    """Suffix for the default cast-target name, e.g. 'BraveCast (Pi)'."""
     if IS_MAC:
         return "Mac"
     if IS_WINDOWS:

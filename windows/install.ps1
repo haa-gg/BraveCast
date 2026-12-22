@@ -40,11 +40,11 @@ if ($Gui -and [string]::IsNullOrWhiteSpace($Name)) {
     $Name = [Microsoft.VisualBasic.Interaction]::InputBox(
         "Welcome to BraveCast! 🦁📺`n`nWhat would you like to name this TV receiver?",
         "Install BraveCast",
-        "Living Room TV (PC)"
+        "BraveCast (PC)"
     )
     if ([string]::IsNullOrWhiteSpace($Name)) { exit 0 }
 }
-if ([string]::IsNullOrWhiteSpace($Name)) { $Name = "Living Room TV (PC)" }
+if ([string]::IsNullOrWhiteSpace($Name)) { $Name = "BraveCast (PC)" }
 
 # 2. Check / Auto-install Python 3 (ignoring Microsoft Store WindowsApps stub)
 function Find-RealPythonW {

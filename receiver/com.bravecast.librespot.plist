@@ -8,7 +8,7 @@
     <array>
         <string>/usr/local/bin/librespot</string>
         <string>--name</string>
-        <string>Living Room TV (Mac)</string>
+        <string>BraveCast (Mac)</string>
         <string>--backend</string>
         <string>rodio</string>
         <string>--enable-volume-normalisation</string>

@@ -73,7 +73,7 @@ gui_notify() {
 if [ "$GUI_MODE" -eq 1 ] && [ -z "$TV_NAME" ]; then
   TV_NAME="$(osascript -e '
     try
-      set d to display dialog "Welcome to BraveCast! 🦁📺\n\nThis will set up your Mac as an ad-free YouTube & media receiver with BraveCast Jam.\n\nWhat would you like to name this TV?" default answer "Living Room TV (Mac)" with title "Install BraveCast" buttons {"Cancel", "Install 🚀"} default button "Install 🚀"
+      set d to display dialog "Welcome to BraveCast! 🦁📺\n\nThis will set up your Mac as an ad-free YouTube & media receiver with BraveCast Jam.\n\nWhat would you like to name this receiver?" default answer "BraveCast (Mac)" with title "Install BraveCast" buttons {"Cancel", "Install 🚀"} default button "Install 🚀"
       return text returned of d
     on error
       return "__CANCELLED__"
@@ -85,7 +85,7 @@ if [ "$GUI_MODE" -eq 1 ] && [ -z "$TV_NAME" ]; then
   fi
 fi
 
-TV_NAME="${TV_NAME:-Living Room TV (Mac)}"
+TV_NAME="${TV_NAME:-BraveCast (Mac)}"
 
 # 2. Check / Install Brave Browser
 BRAVE_APP="/Applications/Brave Browser.app"

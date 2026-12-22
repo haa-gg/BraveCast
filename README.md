@@ -12,7 +12,7 @@
 
 ## What It Does (In Plain English)
 
-* **Cast from the regular YouTube app with no ads:** Tap **Cast** on iPhone, Android, or Chrome and pick **`Living Room TV`**. BraveCast opens YouTube's full-screen TV mode inside Brave with built-in ad blocking.
+* **Cast from the regular YouTube app with no ads:** Tap **Cast** on iPhone, Android, or Chrome and pick **`BraveCast`** (e.g. `BraveCast (Mac)` / `BraveCast (PC)` / `BraveCast (Pi)`). BraveCast opens YouTube's full-screen TV mode inside Brave with built-in ad blocking.
 * **No annoying queues — casting bumps the TV immediately:** Anyone on your Wi-Fi can cast from YouTube or open the **Web Remote** (`http://<ip>:8099/`) to search YouTube / Prime Video and take over playback.
 * **Stops automatically when you switch TV inputs:** If you flip your TV over to a game console or cable box, BraveCast notices the HDMI audio drop and stops playback so your laptop doesn't keep blasting audio out of its own speakers.
 * **Zero babysitting:** Wakes the TV/screen on cast, skips the signed-out **"Watch as guest"** prompt, autoplays the next video, and starts automatically when the computer reboots.
@@ -48,7 +48,7 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
 <details>
 <summary>Manual / OS-Specific Setup & Options</summary>
 
-* **macOS CLI:** `bash macos/install.sh --name "Living Room TV"` *(pass `--no-install-brave` to skip Brave install; remove with `bash macos/uninstall.sh`)*.
+* **macOS CLI:** `bash macos/install.sh --name "BraveCast (Mac)"` *(pass `--no-install-brave` to skip Brave install; remove with `bash macos/uninstall.sh`)*.
 * **Windows Administrator PowerShell:** `powershell -ExecutionPolicy Bypass -File windows\install.ps1` *(opt in to `-KeepAwakeOnBattery` to also keep the laptop awake with the lid closed while unplugged—off by default; remove with `windows\uninstall.ps1`)*.
 * **Linux / Raspberry Pi (64-bit OS recommended):**
   ```bash
@@ -69,7 +69,7 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
 
 ### Casting YouTube from iOS, Android, or Chrome
 1. Connect your phone or laptop to the same Wi-Fi network as the receiver machine.
-2. Open **YouTube**, tap the **Cast** button, and pick **`Living Room TV`**.
+2. Open **YouTube**, tap the **Cast** button, and pick **`BraveCast`**.
 3. The receiver wakes the display, opens Brave in fullscreen kiosk mode with YouTube TV, and plays ad-free.
 
 ### Web Remote (`http://<receiver-ip>:8099/`)
@@ -123,7 +123,7 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
                                                                 │  HDMI Output
                                                                 ▼
                                               ┌───────────────────────────────────┐
-                                              │           Living Room TV          │
+                                              │         BraveCast TV Display        │
                                               │    (Auto-Wakes & Plays Stream)    │
                                               └───────────────────────────────────┘
 ```
