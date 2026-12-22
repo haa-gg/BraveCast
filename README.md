@@ -33,7 +33,9 @@ Download [**`BraveCast-Installer.zip`**](https://github.com/haa-gg/BraveCast/rel
   * When macOS prompts for **Local Network** access, click **Allow** so phones on Wi-Fi can discover the receiver.
   * Installs Python 3 & Brave Browser if missing, copies the receiver into `~/Library/Application Support/BraveCast`, and registers a LaunchAgent.
 
-![macOS Double-Click Install Guide](docs/install-macos.gif)
+| macOS 15 (Sequoia) & Newer | Older macOS (14 Sonoma & Earlier) |
+| :---: | :---: |
+| ![Newer macOS Install Guide](docs/install-macos.gif) | ![Older macOS Install Guide](docs/install-macos-legacy.gif) |
 
 * **On Windows 10 / 11:** Double-click **`Install BraveCast (Windows).bat`**.
   * Installs Python 3.12 and Brave Browser automatically (via `winget` or direct installer), switches your network profile to Private so phones can discover the PC, opens TCP `8099` and UDP `1900` in the firewall, and registers a logon Scheduled Task.
