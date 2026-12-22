@@ -1,4 +1,4 @@
-﻿<#
+<#
   BraveCast - Windows Installer (Supports GUI Double-Click & CLI)
   Double-click "Install BraveCast (Windows).bat", or run from Administrator PowerShell:
       powershell -ExecutionPolicy Bypass -File windows\install.ps1

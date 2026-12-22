@@ -79,9 +79,8 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
 * Control playback (Play/Pause, ±10s/30s seek, Skip, Volume/Mute, Fullscreen, Stop).
 * For Prime Video titles requiring sign-in, tap **Prime Sign-In (Windowed)** in the Web Remote to sign into your persistent `Brave-Kiosk` profile once with a visible cursor, then tap **Done Signing In**.
 
-### Optional: Spotify Connect & Browser Extension
+### Optional: Spotify Connect
 * **Spotify Connect:** Install `librespot` (macOS/Linux/Windows) with `--onevent` pointing at `receiver/on_spotify_event.sh` (or `.ps1` on Windows).
-* **BraveCast Extension (`extension/`):** Completely optional—YouTube casting does **not** need any browser extension. Load unpacked in `brave://extensions` only if you want to cast `.m3u8`/`.mp4` streams or Prime Video tabs directly from your desktop browser (it requests `webRequest` + `<all_urls>` solely to detect playable stream URLs locally; defaults to `http://localhost:8099` and probes `8099–8105` or any LAN/Tailscale IP configured in ⚙️ settings).
 
 ---
 
@@ -112,8 +111,7 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
  └────────────────┘                                   └─────────┬─────────┘
                                                                 │
  ┌────────────────┐          REST API / SSE                     │
- │  Web Remote /  │ ────────────────────────────────────────────┤
- │  Extension     │                                             │
+ │  Web Remote    │ ────────────────────────────────────────────┤
  └────────────────┘                                             ▼
                                       ┌───────────────────────────────────────────────────┐
                                       │ 1. Wake Display / Send HDMI-CEC Active Source     │
@@ -156,7 +154,6 @@ BraveCast/
 ├── macos/                        # Automated macOS LaunchAgent installer & uninstaller
 ├── linux/                        # Automated Linux / Raspberry Pi systemd installer & uninstaller
 ├── windows/                      # Automated Windows Scheduled Task installer & uninstaller
-├── extension/                    # Optional BraveCast MV3 extension (HLS/MP4 & Prime Video)
 ├── scripts/
 │   ├── deploy_remote.sh          # Helper to sync receiver/ to a remote macOS box over SSH
 │   └── qa_pi_docker.sh           # ARM64 Debian Bookworm Docker E2E QA runner
@@ -172,7 +169,7 @@ BraveCast/
 
 ## Configuration, Security & Updates
 
-* **LAN Trust & Optional PIN (`BRAVECAST_PIN`):** BraveCast is designed for trusted home LANs / Tailscale networks. `/api/proxy` blocks private/loopback/metadata IP ranges (SSRF protection) and CORS rejects public web origins. To require a PIN on all cast/control/update endpoints, set `BRAVECAST_PIN=1234` before starting `server.py` (the Web Remote and extension will prompt for it). See [SECURITY.md](SECURITY.md).
+* **LAN Trust & Optional PIN (`BRAVECAST_PIN`):** BraveCast is designed for trusted home LANs / Tailscale networks. `/api/proxy` blocks private/loopback/metadata IP ranges (SSRF protection) and CORS rejects public web origins. To require a PIN on all cast/control/update endpoints, set `BRAVECAST_PIN=1234` before starting `server.py` (the Web Remote will prompt for it). See [SECURITY.md](SECURITY.md).
 * **Windows Sleep & Closed-Lid Mode (Opt-In on Battery):** By default, `windows\install.ps1` prevents sleep, hibernation, and lid-close suspend only when plugged into AC power so unplugged laptops don't drain their battery. To keep a Windows laptop awake enough to catch casts with the lid closed while unplugged, pass **`-KeepAwakeOnBattery`** to `windows\install.ps1` (disables DC standby/hibernate/lid-close sleep; **off by default**).
 * **Updates (Notify-Only by Default):** The background loop checks GitHub `main` for updates and logs a notice when one is available. It will **not** auto-apply updates unless you click **Check for Updates** in the Web Remote or set `BRAVECAST_AUTO_UPDATE=1`.
 * **Environment Variables:**
@@ -189,7 +186,7 @@ BraveCast/
 
 ## Known Limitations
 
-* **DIAL protocol vs. proprietary Google Cast (Cast v2):** BraveCast implements **YouTube's native DIAL discovery & launch protocol** (`SSDP /dd.xml` + `/apps/YouTube`), which is why the mobile YouTube apps and Chrome's Cast button find it out of the box without proprietary Google hardware keys. Apps that only support encrypted Google Cast v2 (such as Netflix or Disney+ mobile apps) won't list BraveCast—use the Web Remote or browser extension for other web video sources.
+* **DIAL protocol vs. proprietary Google Cast (Cast v2):** BraveCast implements **YouTube's native DIAL discovery & launch protocol** (`SSDP /dd.xml` + `/apps/YouTube`), which is why the mobile YouTube apps and Chrome's Cast button find it out of the box without proprietary Google hardware keys. Apps that only support encrypted Google Cast v2 (such as Netflix or Disney+ mobile apps) won't list BraveCast—use the Web Remote (`http://<receiver-ip>:8099/`) to search YouTube or launch Prime Video instead.
 * **YouTube TV (`youtube.com/tv`) changes:** BraveCast uses a Smart-TV User-Agent and DOM/CDP hooks. If YouTube updates its Leanback layout or retires a User-Agent, run `python3 receiver/doctor.py` to diagnose; `doctor.py` automatically falls forward through ranked Smart-TV User-Agents.
 * **Ad blocking scope:** BraveCast relies on Brave Shields inside the kiosk window to strip YouTube pre-roll and mid-roll ads (and auto-skips if one slips past stale filter lists). It does not bundle SponsorBlock for in-video creator sponsor reads.
 * **Prime Video / DRM sites:** Widevine DRM requires a headed Brave window and an initial sign-in via **Prime Sign-In (Windowed)**. Arbitrary third-party websites with custom anti-bot walls or non-standard players are not guaranteed to work.
