@@ -1,5 +1,20 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Native macOS App bundle entry point for graphical BraveCast setup
-REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
-exec /bin/bash "$REPO/macos/install.sh" --gui
+MACOS_DIR="$(cd "$(dirname "$0")" && pwd)"
+CONTENTS_DIR="$(cd "$MACOS_DIR/.." && pwd)"
+mkdir -p "$HOME/Library/Logs"
+exec >>"$HOME/Library/Logs/bravecast-install.log" 2>&1
+
+# Check bundled payload first so macOS Gatekeeper App Translocation works cleanly
+if [ -f "$CONTENTS_DIR/Resources/payload/macos/install.sh" ]; then
+  exec /bin/bash "$CONTENTS_DIR/Resources/payload/macos/install.sh" --gui
+fi
+
+REPO="$(cd "$CONTENTS_DIR/../.." && pwd)"
+if [ -f "$REPO/macos/install.sh" ]; then
+  exec /bin/bash "$REPO/macos/install.sh" --gui
+fi
+
+osascript -e 'display dialog "BraveCast installer files were not found next to this app. Re-download BraveCast-Installer.zip or run \"bash install.sh\" in Terminal." with title "Install BraveCast" buttons {"OK"} default button "OK" with icon stop' >/dev/null 2>&1 || true
+exit 1
 

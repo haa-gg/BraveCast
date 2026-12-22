@@ -29,7 +29,7 @@
 Download [**`BraveCast-Installer.zip`**](https://github.com/haa-gg/BraveCast/releases/latest), unzip it, and double-click:
 
 * **On a Mac:** Double-click **`Install BraveCast.app`** (or **`Install BraveCast (Mac).command`**).
-  * **macOS 15 (Sequoia) & newer:** When macOS says `"Install BraveCast.app" Not Opened`, click **Done**, then open **System Settings → Privacy & Security → Open Anyway** *(on older macOS, **Right-Click → Open → Open** works directly)*.
+  * **macOS 15 (Sequoia) & newer:** When macOS says `"Install BraveCast.app" Not Opened`, click **Done**, open **System Settings → Privacy & Security → Open Anyway**, and enter your Mac password / Touch ID *(on older macOS, **Right-Click → Open → Open** works directly)*.
   * When macOS prompts for **Local Network** access, click **Allow** so phones on Wi-Fi can discover the receiver.
   * Installs Python 3 & Brave Browser if missing, copies the receiver into `~/Library/Application Support/BraveCast`, and registers a LaunchAgent.
 
