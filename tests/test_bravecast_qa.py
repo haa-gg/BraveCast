@@ -457,6 +457,51 @@ class TestSecurityAndCrossPlatformGuards(unittest.TestCase):
         self.assertTrue(tog["ok"])
         self.assertTrue(all(kw.get("capture_output") is True for _, kw in calls))
 
+    def test_innertube_next_falls_back_on_403(self):
+        import autoplay
+
+        class FakeResp:
+            def __init__(self, payload):
+                self._payload = payload
+            def read(self):
+                return json.dumps(self._payload).encode()
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        seen_clients = []
+
+        def fake_urlopen(req, timeout=10):
+            url = getattr(req, "full_url", str(req))
+            if "youtubei/v1/next" in url:
+                body = json.loads(req.data.decode())
+                cname = body["context"]["client"]["clientName"]
+                seen_clients.append(cname)
+                if cname == "WEB":
+                    raise urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+                return FakeResp({"related": {"videoId": "abcdefghijk"}})
+            return FakeResp({})
+
+        with mock.patch.object(autoplay, "innertube_client_version", return_value="2.20261222.00.00"), \
+             mock.patch.object(autoplay.urllib.request, "urlopen", side_effect=fake_urlopen):
+            nxt = autoplay.innertube_next("dQw4w9WgXcQ", {"dQw4w9WgXcQ"})
+        self.assertEqual(nxt, "abcdefghijk")
+        self.assertIn("WEB", seen_clients)
+        self.assertIn("TVHTML5", seen_clients)
+
+        # If all /next clients return 403, fall back to oembed + yt_search
+        def all_403(req, timeout=10):
+            url = getattr(req, "full_url", str(req))
+            raise urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+
+        with mock.patch.object(autoplay, "innertube_client_version", return_value="2.20261222.00.00"), \
+             mock.patch.object(autoplay.urllib.request, "urlopen", side_effect=all_403), \
+             mock.patch.object(autoplay, "yt_oembed", return_value={"title": "Rick Astley"}), \
+             mock.patch.object(autoplay, "yt_search", return_value=[{"videoId": "dQw4w9WgXcQ"}, {"videoId": "fallback1234"}]):
+            nxt2 = autoplay.innertube_next("dQw4w9WgXcQ", {"dQw4w9WgXcQ"})
+        self.assertEqual(nxt2, "fallback1234")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

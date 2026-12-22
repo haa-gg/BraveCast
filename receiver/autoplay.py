@@ -348,25 +348,7 @@ def yt_search(query, limit=6):
     return results
 
 
-def innertube_next(video_id, exclude):
-    """Ask YouTube what it would autoplay after `video_id` (same pick as the 'Up next' video)."""
-    exclude = set(exclude or ()) | {video_id}
-    body = {
-        "context": {"client": {"clientName": "WEB", "clientVersion": innertube_client_version(), "hl": "en", "gl": "US"}},
-        "videoId": video_id,
-    }
-    req = urllib.request.Request(
-        "https://www.youtube.com/youtubei/v1/next?prettyPrint=false",
-        data=json.dumps(body).encode(),
-        headers={
-            "Content-Type": "application/json",
-            "Origin": "https://www.youtube.com",
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=12) as r:
-        data = json.loads(r.read())
-
+def _pick_next_from_response(data, exclude):
     try:
         picked = data["contents"]["twoColumnWatchNextResults"]["autoplay"]["autoplay"]["sets"][0][
             "autoplayVideo"]["watchEndpoint"]["videoId"]
@@ -375,10 +357,74 @@ def innertube_next(video_id, exclude):
     except (KeyError, IndexError, TypeError):
         pass
 
-    # Layout changed or the autoplay pick was already played: take any other suggested video
+    # Layout changed or TV/MWEB client format: take any other suggested videoId
     for m in re.finditer(r'"(?:videoId|contentId)":\s*"([A-Za-z0-9_-]{11})"', json.dumps(data)):
         if m.group(1) not in exclude:
             return m.group(1)
+    return None
+
+
+def innertube_next(video_id, exclude):
+    """Ask YouTube what it would autoplay after `video_id`, with multi-client & search fallback on 403."""
+    exclude = set(exclude or ()) | {video_id}
+    desktop_ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    tv_ua = "Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/7.0 Chrome/108.0.5359.128 TV Safari/537.36"
+    mobile_ua = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+
+    attempts = [
+        ("WEB", innertube_client_version(), desktop_ua),
+        ("TVHTML5", "7.20250201.00.00", tv_ua),
+        ("MWEB", "2.20250201.00.00", mobile_ua),
+    ]
+
+    last_err = None
+    scraped_added = False
+    idx = 0
+    while idx < len(attempts):
+        client_name, client_ver, ua = attempts[idx]
+        idx += 1
+        body = {
+            "context": {"client": {"clientName": client_name, "clientVersion": client_ver, "hl": "en", "gl": "US"}},
+            "videoId": video_id,
+        }
+        req = urllib.request.Request(
+            "https://www.youtube.com/youtubei/v1/next?prettyPrint=false",
+            data=json.dumps(body).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "Origin": "https://www.youtube.com",
+                "User-Agent": ua,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=12) as r:
+                data = json.loads(r.read())
+            picked = _pick_next_from_response(data, exclude)
+            if picked:
+                return picked
+        except Exception as e:
+            last_err = e
+            if client_name == "WEB" and not scraped_added:
+                scraped_added = True
+                fresh_ver = innertube_client_version(force_scrape=True)
+                if fresh_ver and fresh_ver != client_ver:
+                    attempts.insert(1, ("WEB", fresh_ver, desktop_ua))
+            continue
+
+    # Last resort if all /youtubei/v1/next clients return 403 (e.g. datacenter IPs): search by video title
+    try:
+        meta = yt_oembed(video_id)
+        title = (meta or {}).get("title") or ""
+        if title and not title.startswith("YouTube ("):
+            for item in yt_search(title, limit=5):
+                vid = item.get("videoId")
+                if vid and vid not in exclude:
+                    return vid
+    except Exception as e:
+        last_err = last_err or e
+
+    if last_err is not None:
+        raise last_err
     return None
 
 
