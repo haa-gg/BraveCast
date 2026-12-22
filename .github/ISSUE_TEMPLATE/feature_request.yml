@@ -13,4 +13,4 @@ body:
     id: context
     attributes:
       label: Use case / setup context
-      description: How are you running BraveCast (Mac/Pi/Windows, phone/Web Remote, TV setup)?
+      description: How are you running BraveCast (Mac/Pi/Windows, phone/Chrome, TV setup)?

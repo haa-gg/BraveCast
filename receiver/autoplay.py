@@ -301,7 +301,7 @@ def innertube_client_version(force_scrape=False):
 
 
 def yt_search(query, limit=6):
-    """Search YouTube via InnerTube (no API key required) for the Web Remote Jam search bar."""
+    """Search YouTube via InnerTube (no API key required)."""
     if not query or not query.strip():
         return []
     body = {

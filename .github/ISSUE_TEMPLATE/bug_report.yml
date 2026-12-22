@@ -27,7 +27,7 @@ body:
     id: description
     attributes:
       label: What happened?
-      description: Describe what you tried to cast (YouTube app, Web Remote, Spotify) and what went wrong.
+      description: Describe what you tried to cast (YouTube mobile app, Chrome Cast menu, Spotify) and what went wrong.
     validations:
       required: true
   - type: textarea

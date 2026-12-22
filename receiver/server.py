@@ -1341,11 +1341,7 @@ class BraveCastHandler(BaseHTTPRequestHandler):
                 state_mgr.unregister_sse(q)
             return
 
-        if path in ("/", "/remote"):
-            self.serve_file(os.path.join(DIR_PATH, "remote.html"), "text/html; charset=utf-8")
-            return
-
-        if path == "/receiver":
+        if path in ("/", "/receiver"):
             self.serve_file(os.path.join(DIR_PATH, "receiver.html"), "text/html; charset=utf-8")
             return
 
@@ -1676,7 +1672,7 @@ def _maintenance_loop():
                 else:
                     info = updater.check_for_update()
                     if info.get("updateAvailable"):
-                        print(f"[ota] Update available on GitHub: {info.get('remote', {}).get('shortSha')} (set BRAVECAST_AUTO_UPDATE=1 or click Update in Web Remote)")
+                        print(f"[ota] Update available on GitHub: {info.get('remote', {}).get('shortSha')} (set BRAVECAST_AUTO_UPDATE=1 to auto-apply)")
             else:
                 # Playback is active right now; check again in 30 minutes when TV may be idle
                 sleep_sec = 1800

@@ -180,10 +180,9 @@ Start-ScheduledTask -TaskName "BraveCast"
 Start-Sleep -Seconds 3
 try {
     $r = Invoke-RestMethod "http://localhost:8099/api/ping"
-    $remoteUrl = "http://$($r.localIp):8099/"
-    Write-Host "`nBraveCast is running as '$Name' at $remoteUrl" -ForegroundColor Green
+    Write-Host "`nBraveCast is running as '$Name' (tap Cast in YouTube)" -ForegroundColor Green
     if ($Gui) {
-        Show-Box "BraveCast is now running in the background and will start automatically when you log in!`n`nCast Target Name: $Name`nOptional Web Remote: $remoteUrl`n`nOpen YouTube on your phone or browser and tap the Cast button to start watching." "BraveCast Installed"
+        Show-Box "BraveCast is now running in the background and will start automatically when you log in!`n`nCast Target Name: $Name`n`nOpen YouTube on your phone or browser and tap the Cast button to start watching." "BraveCast Installed"
     }
 } catch {
     Show-Box "BraveCast task was registered, but port 8099 did not respond yet." "BraveCast Setup" "Warning"

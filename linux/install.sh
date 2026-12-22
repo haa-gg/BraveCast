@@ -134,11 +134,9 @@ if [ "$SYSTEMD_LIVE" -eq 1 ]; then
     sleep 1
   done
   if [ -n "$PING_JSON" ]; then
-    INFO="$(printf '%s' "$PING_JSON" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("name","BraveCast") + "|" + d.get("localIp","localhost"))')"
-    TV_NAME="${INFO%|*}"
-    TV_IP="${INFO##*|}"
+    INFO="$(printf '%s' "$PING_JSON" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("name","BraveCast"))')"
     echo
-    echo "BraveCast is running: $TV_NAME -> http://$TV_IP:8099/"
+    echo "BraveCast is running: $INFO (tap Cast in YouTube)"
     echo "Logs: journalctl --user -u bravecast -f"
   else
     echo "Receiver didn't answer on :8099. Check: journalctl --user -u bravecast -n 50"

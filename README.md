@@ -15,7 +15,7 @@
 ## What It Does (In Plain English)
 
 * **Cast from the regular YouTube app without ads or sponsor reads:** Tap **Cast** on iPhone, Android, or Chrome and pick **`BraveCast`** (e.g. `BraveCast (Mac)` / `BraveCast (PC)` / `BraveCast (Pi)`). BraveCast opens YouTube's full-screen TV mode inside Brave Shields (with an ad auto-skip fallback) and automatically jumps past **SponsorBlock** `sponsor` / `selfpromo` segments.
-* **No annoying queues — casting bumps the TV immediately:** Anyone on your Wi-Fi can cast from YouTube or open the **Web Remote** (`http://<ip>:8099/`) to search YouTube / Prime Video and take over playback.
+* **No annoying queues — casting bumps the TV immediately:** Anyone on your Wi-Fi can tap **Cast** in YouTube from their phone or Chrome to immediately take over playback.
 * **Stops automatically when you switch TV inputs:** If you flip your TV over to a game console or cable box, BraveCast notices the HDMI audio drop and stops playback so your laptop doesn't keep blasting audio out of its own speakers.
 * **Zero babysitting:** Wakes the TV/screen on cast, skips the signed-out **"Watch as guest"** prompt, autoplays the next video, and starts automatically when the computer reboots.
 * **Also works with Spotify:** Optionally integrates with `librespot` so your TV-connected computer shows up as a Spotify Connect speaker.
@@ -79,11 +79,6 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
 2. Open **YouTube**, tap the **Cast** button, and pick **`BraveCast`**.
 3. The receiver wakes the display, opens Brave in fullscreen kiosk mode with YouTube TV, and plays ad-free.
 
-### Web Remote (`http://<receiver-ip>:8099/`)
-* Search **YouTube** or **Prime Video** and tap **Cast** / **Bump Now** to immediately take over the TV.
-* Control playback (Play/Pause, ±10s/30s seek, Skip, Volume/Mute, Fullscreen, Stop).
-* For Prime Video titles requiring sign-in, tap **Prime Sign-In (Windowed)** in the Web Remote to sign into your persistent `Brave-Kiosk` profile once with a visible cursor, then tap **Done Signing In**.
-
 ### Optional: Spotify Connect
 * **Spotify Connect:** Install `librespot` (macOS/Linux/Windows) with `--onevent` pointing at `receiver/on_spotify_event.sh` (or `.ps1` on Windows).
 
@@ -114,18 +109,11 @@ git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash instal
  ┌────────────────┐          Spotify Connect (mDNS)   ┌───────────────────┐
  │  Spotify App   │ ────────────────────────────────► │  BraveCast Daemon │  (LaunchAgent / Task / systemd)
  └────────────────┘                                   └─────────┬─────────┘
-                                                                │
- ┌────────────────┐          REST API / SSE                     │
- │  Web Remote    │ ────────────────────────────────────────────┤
- └────────────────┘                                             ▼
-                                      ┌───────────────────────────────────────────────────┐
-                                      │ 1. Wake Display / Send HDMI-CEC Active Source     │
-                                      │ 2. Launch Dedicated Brave Kiosk Window:           │
-                                      │    --kiosk --user-data-dir=...                    │
-                                      │    --user-agent="Smart TV Leanback"               │
-                                      │    https://www.youtube.com/tv (Ad-Free)           │
-                                      └─────────────────────────┬─────────────────────────┘
-                                                                │  HDMI Output
+                                                                │  1. Wake Display / Send HDMI-CEC Active Source
+                                                                │  2. Launch Dedicated Brave Kiosk Window:
+                                                                │     --kiosk --user-data-dir=...
+                                                                │     --user-agent="Smart TV Leanback"
+                                                                │     https://www.youtube.com/tv (Ad-Free + SponsorBlock)
                                                                 ▼
                                               ┌───────────────────────────────────┐
                                               │         BraveCast TV Display        │
@@ -150,7 +138,6 @@ BraveCast/
 │   ├── updater.py                # Zero-dependency GitHub OTA updater
 │   ├── platform_support.py       # macOS / Windows / Linux wake, CEC, audio & display guards
 │   ├── receiver.html             # Ambient standby screen + HLS/MP4 video player
-│   ├── remote.html               # Mobile & desktop Web Remote
 │   ├── hls.min.js                # Bundled HLS player library
 │   ├── com.bravecast.receiver.plist
 │   ├── com.bravecast.librespot.plist
@@ -174,9 +161,9 @@ BraveCast/
 
 ## Configuration, Security & Updates
 
-* **LAN Trust & Optional PIN (`BRAVECAST_PIN`):** BraveCast is designed for trusted home LANs / Tailscale networks. `/api/proxy` blocks private/loopback/metadata IP ranges (SSRF protection) and CORS rejects public web origins. To require a PIN on all cast/control/update endpoints, set `BRAVECAST_PIN=1234` before starting `server.py` (the Web Remote will prompt for it). See [SECURITY.md](SECURITY.md).
+* **LAN Trust & Optional PIN (`BRAVECAST_PIN`):** BraveCast is designed for trusted home LANs / Tailscale networks. `/api/proxy` blocks private/loopback/metadata IP ranges (SSRF protection) and CORS rejects public web origins. To require a PIN on `/api/*` cast/control/update endpoints, set `BRAVECAST_PIN=1234` before starting `server.py`. See [SECURITY.md](SECURITY.md).
 * **Windows Sleep & Closed-Lid Mode (Opt-In on Battery):** By default, `windows\install.ps1` prevents sleep, hibernation, and lid-close suspend only when plugged into AC power so unplugged laptops don't drain their battery. To keep a Windows laptop awake enough to catch casts with the lid closed while unplugged, pass **`-KeepAwakeOnBattery`** to `windows\install.ps1` (disables DC standby/hibernate/lid-close sleep; **off by default**).
-* **Updates (Notify-Only by Default):** The background loop checks GitHub `main` for updates and logs a notice when one is available. It will **not** auto-apply updates unless you click **Check for Updates** in the Web Remote or set `BRAVECAST_AUTO_UPDATE=1`.
+* **Updates (Notify-Only by Default):** The background loop checks GitHub `main` for updates and logs a notice when one is available. It will **not** auto-apply updates unless you set `BRAVECAST_AUTO_UPDATE=1` or call `POST /api/update`.
 * **Environment Variables:**
   * `BRAVECAST_NAME` — Friendly TV name advertised over DIAL
   * `BRAVECAST_PORT` / `BRAVECAST_PORT_STRICT=1` — Preferred HTTP port (default `8099`; auto-swaps `8099–8114` if busy unless strict)
@@ -193,10 +180,9 @@ BraveCast/
 ## Known Limitations
 
 * **Hardware testing status:** Verified on physical **newer Macs (Apple Silicon), older Macs, and Windows 10/11 laptops** connected to real TVs. **Linux desktop & Raspberry Pi** support (`linux/install.sh`, `systemd --user`, and CEC/display paths) has only been verified in headless ARM64 Debian Docker/CI so far—testing on a physical Linux/Pi box is on the to-do list (PRs and compatibility issues welcome!).
-* **DIAL protocol vs. proprietary Google Cast (Cast v2):** BraveCast implements **YouTube's native DIAL discovery & launch protocol** (`SSDP /dd.xml` + `/apps/YouTube`), which is why the mobile YouTube apps and Chrome's Cast button find it out of the box without proprietary Google hardware keys. Apps that only support encrypted Google Cast v2 (such as Netflix or Disney+ mobile apps) won't list BraveCast—use the Web Remote (`http://<receiver-ip>:8099/`) to search YouTube or launch Prime Video instead.
+* **DIAL protocol vs. proprietary Google Cast (Cast v2):** BraveCast implements **YouTube's native DIAL discovery & launch protocol** (`SSDP /dd.xml` + `/apps/YouTube`), which is why the mobile YouTube apps and Chrome's Cast button find it out of the box without proprietary Google hardware keys. Apps that only support encrypted Google Cast v2 (such as Netflix or Disney+ mobile apps) won't list BraveCast.
 * **YouTube TV (`youtube.com/tv`) changes:** BraveCast uses a Smart-TV User-Agent and DOM/CDP hooks. If YouTube updates its Leanback layout or retires a User-Agent, run `python3 receiver/doctor.py` to diagnose; `doctor.py` automatically falls forward through ranked Smart-TV User-Agents.
 * **Ad & sponsor blocking scope:** BraveCast relies on Brave Shields inside the kiosk window to strip YouTube pre-roll and mid-roll ads (with an auto-skip fallback) and queries **SponsorBlock** (`sponsor.ajay.app` using 4-char SHA-256 video ID hash prefixes) to skip `sponsor` and `selfpromo` segments. Sponsor segments only skip on videos with community submissions in SponsorBlock.
-* **Prime Video / DRM sites:** Widevine DRM requires a headed Brave window and an initial sign-in via **Prime Sign-In (Windowed)**. Arbitrary third-party websites with custom anti-bot walls or non-standard players are not guaranteed to work.
 * **Unsigned installers:** `Install BraveCast.app` and `Install BraveCast (Windows).bat` are not notarized/EV-signed, so macOS Sequoia/Sonoma Gatekeeper (which may require **System Settings → Privacy & Security → Open Anyway**) or Windows SmartScreen may show a first-run warning. Inspect the plain-text scripts directly or run `python3 receiver/server.py` without installing.
 
 ---

@@ -228,14 +228,11 @@ fi
 echo "==> Waiting for BraveCast daemon on port 8099..."
 sleep 2
 if curl -fsS http://localhost:8099/api/ping >/dev/null 2>&1; then
-  LOCAL_IP="$(curl -fsS http://localhost:8099/api/ping | "$PYTHON_BIN" -c 'import sys,json; print(json.load(sys.stdin).get("localIp","localhost"))')"
-  REMOTE_URL="http://$LOCAL_IP:8099/"
   echo "BraveCast is running!"
   echo "Cast Target Name : $TV_NAME"
-  echo "Web Remote       : $REMOTE_URL"
 
   if [ "$GUI_MODE" -eq 1 ]; then
-    gui_alert "BraveCast Installed" "BraveCast is now running in the background and will start automatically whenever your Mac turns on.\n\nCast Name: $TV_NAME\nOptional Web Remote: $REMOTE_URL\n\nOpen YouTube on your phone or browser and tap the Cast icon to start watching."
+    gui_alert "BraveCast Installed" "BraveCast is now running in the background and will start automatically whenever your Mac turns on.\n\nCast Name: $TV_NAME\n\nOpen YouTube on your phone or browser and tap the Cast icon to start watching."
   fi
 else
   echo "Warning: Receiver did not respond on port 8099. Check $LOG_DIR/bravecast_err.log"
