@@ -98,14 +98,21 @@ Download [**`BraveCast-Installer.zip`**](https://github.com/haa-gg/BraveCast/rel
 * **On a Mac:** Double-click **`Install BraveCast.app`** (or **`Install BraveCast (Mac).command`**).
   * *(If macOS warns about an unidentified developer, **Right-Click → Open → Open**.)*
   * Installs Python 3 & Brave Browser if missing, copies the receiver into `~/Library/Application Support/BraveCast`, and registers a LaunchAgent.
+
+![macOS Double-Click Install Guide](docs/install-macos.gif)
+
 * **On Windows 10 / 11:** Double-click **`Install BraveCast (Windows).bat`**.
   * Installs Python 3.12 and Brave Browser automatically (via `winget` or direct installer), switches your network profile to Private so phones can discover the PC, opens TCP `8099` and UDP `1900` in the firewall, and registers a logon Scheduled Task.
+
+![Windows Double-Click Install Guide](docs/install-windows.gif)
 
 ### Option B: 1-Line Terminal Install (macOS / Linux / Raspberry Pi)
 
 ```bash
 git clone https://github.com/haa-gg/BraveCast.git && cd BraveCast && bash install.sh
 ```
+
+![1-Line Terminal Install Guide](docs/install-terminal.gif)
 
 <details>
 <summary>Manual / OS-Specific Setup & Options</summary>
