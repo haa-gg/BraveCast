@@ -183,8 +183,7 @@ try {
     $remoteUrl = "http://$($r.localIp):8099/"
     Write-Host "`nBraveCast is running as '$Name' at $remoteUrl" -ForegroundColor Green
     if ($Gui) {
-        Start-Process $remoteUrl
-        Show-Box "BraveCast is now running in the background and will start automatically when you log in!`n`nCast Target Name: $Name`nWeb Remote: $remoteUrl" "BraveCast Installed"
+        Show-Box "BraveCast is now running in the background and will start automatically when you log in!`n`nCast Target Name: $Name`nOptional Web Remote: $remoteUrl`n`nOpen YouTube on your phone or browser and tap the Cast button to start watching." "BraveCast Installed"
     }
 } catch {
     Show-Box "BraveCast task was registered, but port 8099 did not respond yet." "BraveCast Setup" "Warning"

@@ -235,8 +235,7 @@ if curl -fsS http://localhost:8099/api/ping >/dev/null 2>&1; then
   echo "Web Remote       : $REMOTE_URL"
 
   if [ "$GUI_MODE" -eq 1 ]; then
-    open "$REMOTE_URL" >/dev/null 2>&1 || true
-    gui_alert "BraveCast Installed" "BraveCast is now running in the background and will start automatically whenever your Mac turns on.\n\nCast Name: $TV_NAME\nWeb Remote: $REMOTE_URL\n\nOpen YouTube on your phone and tap the Cast icon, or open the Web Remote link above."
+    gui_alert "BraveCast Installed" "BraveCast is now running in the background and will start automatically whenever your Mac turns on.\n\nCast Name: $TV_NAME\nOptional Web Remote: $REMOTE_URL\n\nOpen YouTube on your phone or browser and tap the Cast icon to start watching."
   fi
 else
   echo "Warning: Receiver did not respond on port 8099. Check $LOG_DIR/bravecast_err.log"
