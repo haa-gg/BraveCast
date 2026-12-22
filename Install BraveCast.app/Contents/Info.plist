@@ -4,6 +4,8 @@
 <dict>
     <key>CFBundleExecutable</key>
     <string>Install BraveCast</string>
+    <key>CFBundleIconFile</key>
+    <string>BraveCast</string>
     <key>CFBundleIdentifier</key>
     <string>com.bravecast.installer</string>
     <key>CFBundleName</key>
