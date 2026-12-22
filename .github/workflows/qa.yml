@@ -61,20 +61,21 @@ jobs:
 
       - name: Run Linux/Pi installer and headless DIAL/CDP cast smoke test
         run: |
-          : > /tmp/pi_spy.log
-          chmod 666 /tmp/pi_spy.log
-          sudo tee /usr/local/bin/raspi-config >/dev/null << 'SH'
+          SPY_LOG="$HOME/pi_spy.log"
+          : > "$SPY_LOG"
+          chmod 666 "$SPY_LOG"
+          sudo tee /usr/local/bin/raspi-config >/dev/null << SH
           #!/usr/bin/env bash
-          echo "raspi-config $*" >> /tmp/pi_spy.log
+          echo "raspi-config \$*" >> "$SPY_LOG"
           SH
-          sudo tee /usr/local/bin/cec-client >/dev/null << 'SH'
+          sudo tee /usr/local/bin/cec-client >/dev/null << SH
           #!/usr/bin/env bash
-          cat > /tmp/cec_stdin.tmp
-          echo "cec-client $* :: $(tr '\n' ';' < /tmp/cec_stdin.tmp)" >> /tmp/pi_spy.log
+          cat > "\$HOME/cec_stdin.tmp"
+          echo "cec-client \$* :: \$(tr '\n' ';' < "\$HOME/cec_stdin.tmp")" >> "$SPY_LOG"
           SH
-          sudo tee /usr/local/bin/cec-ctl >/dev/null << 'SH'
+          sudo tee /usr/local/bin/cec-ctl >/dev/null << SH
           #!/usr/bin/env bash
-          echo "cec-ctl $*" >> /tmp/pi_spy.log
+          echo "cec-ctl \$*" >> "$SPY_LOG"
           SH
           sudo tee /usr/local/bin/brave-browser >/dev/null << 'SH'
           #!/usr/bin/env python3
@@ -92,8 +93,8 @@ jobs:
 
           bash linux/install.sh --autologin --no-install-brave
           test -f "$HOME/.config/systemd/user/bravecast.service"
-          grep -q "raspi-config nonint do_blanking 1" /tmp/pi_spy.log
-          grep -q "raspi-config nonint do_boot_behaviour B4" /tmp/pi_spy.log
+          grep -q "raspi-config nonint do_blanking 1" "$SPY_LOG"
+          grep -q "raspi-config nonint do_boot_behaviour B4" "$SPY_LOG"
           systemctl --user is-active bravecast.service
           systemctl --user stop bravecast.service
 
@@ -134,5 +135,5 @@ jobs:
           with urllib.request.urlopen(req_stop, timeout=5) as r:
               assert r.status in (200, 204)
           PY
-          grep -q "cec-client" /tmp/pi_spy.log
-          grep -q "cec-ctl" /tmp/pi_spy.log
+          grep -q "cec-client" "$SPY_LOG"
+          grep -q "cec-ctl" "$SPY_LOG"
