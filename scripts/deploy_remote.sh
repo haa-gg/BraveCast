@@ -23,7 +23,8 @@ fi
 
 echo "Syncing BraveCast receiver to $REMOTE_HOST:$REMOTE_DIR..."
 RESOLVED_DIR="$(ssh -o BatchMode=yes "$REMOTE_HOST" "d=\"$REMOTE_DIR\"; d=\"\${d/#\\~/\$HOME}\"; mkdir -p \"\$d\" ~/Library/LaunchAgents && cd \"\$d\" && pwd")"
-rsync -avzs --exclude='.version' --exclude='__pycache__/' "$LOCAL_DIR/receiver/" "$REMOTE_HOST:$RESOLVED_DIR/"
+ESCAPED_DIR="${RESOLVED_DIR// /\\ }"
+rsync -avz --exclude='.version' --exclude='__pycache__/' "$LOCAL_DIR/receiver/" "$REMOTE_HOST:$ESCAPED_DIR/"
 
 HEAD_SHA="$(git -C "$LOCAL_DIR" rev-parse HEAD 2>/dev/null || true)"
 if [ -n "$HEAD_SHA" ]; then
