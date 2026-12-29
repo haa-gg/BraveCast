@@ -149,16 +149,29 @@ class TestMultiCecAndTvGuard(unittest.TestCase):
         tv_asleep = {"supported": True, "externalCount": 1, "externalAwake": False}
         no_tv = {"supported": True, "externalCount": 0, "externalAwake": False}
 
-        g = srv.TvSwapGuard()
+        # Transient 1-2 poll blip (e.g. closing laptop lid into clamshell mode) must NOT stop playback
+        g = srv.TvSwapGuard(confirm_polls=3)
         reason, clr = g.evaluate(hdmi, tv_awake, media_active=True, login_mode=False, within_wake_grace=False)
         self.assertIsNone(reason)
         self.assertTrue(clr)
+        for _ in range(2):
+            reason, _ = g.evaluate(builtin, tv_awake, media_active=True, login_mode=False, within_wake_grace=True)
+            self.assertIsNone(reason)
+        # HDMI recovers on poll 3 -> streak resets, sustained fallback still takes 3 full polls
+        reason, clr = g.evaluate(hdmi, tv_awake, media_active=True, login_mode=False, within_wake_grace=False)
+        self.assertIsNone(reason)
+        self.assertTrue(clr)
+        self.assertIsNone(g.evaluate(builtin, tv_awake, media_active=True, login_mode=False, within_wake_grace=True)[0])
+        self.assertIsNone(g.evaluate(builtin, tv_awake, media_active=True, login_mode=False, within_wake_grace=True)[0])
         reason, _ = g.evaluate(builtin, tv_awake, media_active=True, login_mode=False, within_wake_grace=True)
         self.assertIsNotNone(reason)
         self.assertIn("fell back", reason)
 
-        g2 = srv.TvSwapGuard()
+        # Sustained display sleep stops playback after confirm_polls
+        g2 = srv.TvSwapGuard(confirm_polls=3)
         g2.evaluate(hdmi, tv_awake, media_active=True, login_mode=False, within_wake_grace=False)
+        self.assertIsNone(g2.evaluate(hdmi, tv_asleep, media_active=True, login_mode=False, within_wake_grace=False)[0])
+        self.assertIsNone(g2.evaluate(hdmi, tv_asleep, media_active=True, login_mode=False, within_wake_grace=False)[0])
         reason, _ = g2.evaluate(hdmi, tv_asleep, media_active=True, login_mode=False, within_wake_grace=False)
         self.assertIsNotNone(reason)
         self.assertIn("asleep", reason)

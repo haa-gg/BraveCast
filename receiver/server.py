@@ -812,13 +812,16 @@ class TvSwapGuard:
     """
     Stateful detector for TV input swaps and HDMI audio disconnects so the laptop
     never keeps playing audio out of built-in speakers after the TV switches away.
+    Debounces transient blips (such as macOS clamshell lid-close display/audio
+    reconfiguration) across `confirm_polls` consecutive checks before halting.
     """
 
-    def __init__(self):
+    def __init__(self, confirm_polls=3):
+        self.confirm_polls = max(1, int(confirm_polls))
         self.saw_external_audio = False
-        self.prev_external_audio = False
-        self.prev_external_present = False
-        self.prev_external_awake = False
+        self.saw_external_awake = False
+        self.saw_external_present = False
+        self._fault_streak = 0
 
     def evaluate(self, audio, disp, media_active, login_mode, within_wake_grace):
         audio_ok = bool(audio.get("supported"))
@@ -833,28 +836,36 @@ class TvSwapGuard:
         if cur_external_audio:
             self.saw_external_audio = True
             clear_block = True
+        if cur_ext_present:
+            self.saw_external_present = True
+        if cur_ext_awake:
+            self.saw_external_awake = True
 
-        stop_reason = None
+        candidate_reason = None
         if media_active and not login_mode:
-            if audio_ok and cur_is_builtin and self.prev_external_audio:
-                stop_reason = f"Audio output fell back to {audio.get('name') or 'built-in speakers'}"
+            if audio_ok and cur_is_builtin and self.saw_external_audio:
+                candidate_reason = f"Audio output fell back to {audio.get('name') or 'built-in speakers'}"
             elif disp_ok and not within_wake_grace:
-                if self.prev_external_awake and not cur_ext_awake:
-                    stop_reason = "External TV display went asleep or disconnected"
-                elif self.prev_external_present and not cur_ext_present:
-                    stop_reason = "External TV display disconnected"
+                if self.saw_external_awake and not cur_ext_awake:
+                    candidate_reason = "External TV display went asleep or disconnected"
+                elif self.saw_external_present and not cur_ext_present:
+                    candidate_reason = "External TV display disconnected"
                 elif cur_ext_present and not cur_ext_awake:
-                    stop_reason = "External TV display is asleep"
-                elif audio_ok and cur_ext_present and self.saw_external_audio and cur_is_builtin:
-                    stop_reason = "HDMI audio unavailable; refusing built-in laptop speakers"
+                    candidate_reason = "External TV display is asleep"
 
-        if audio_ok:
-            self.prev_external_audio = cur_external_audio
-        if disp_ok:
-            self.prev_external_present = cur_ext_present
-            self.prev_external_awake = cur_ext_awake
+        if candidate_reason:
+            self._fault_streak += 1
+            if self._fault_streak >= self.confirm_polls:
+                self._fault_streak = 0
+                return candidate_reason, clear_block
+            return None, clear_block
 
-        return stop_reason, clear_block
+        self._fault_streak = 0
+        if not media_active and not cur_external_audio and not cur_ext_present:
+            self.saw_external_audio = False
+            self.saw_external_awake = False
+            self.saw_external_present = False
+        return None, clear_block
 
 
 _tv_guard = TvSwapGuard()
