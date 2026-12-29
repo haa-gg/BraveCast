@@ -7,7 +7,7 @@ set -euo pipefail
 
 LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE_HOST="${1:-${BRAVECAST_REMOTE_HOST:-}}"
-REMOTE_DIR="${2:-${BRAVECAST_REMOTE_DIR:-~/Library/Application Support/BraveCast/receiver}}"
+REMOTE_DIR="${2:-${BRAVECAST_REMOTE_DIR:-Library/Application Support/BraveCast/receiver}}"
 
 if [ -z "$REMOTE_HOST" ]; then
   echo "Usage: bash scripts/deploy_remote.sh user@host [remote_dir]"
@@ -22,14 +22,14 @@ if ! ssh -o ConnectTimeout=3 -o BatchMode=yes "$REMOTE_HOST" "echo 'Connected!'"
 fi
 
 echo "Syncing BraveCast receiver to $REMOTE_HOST:$REMOTE_DIR..."
-ssh -o BatchMode=yes "$REMOTE_HOST" "mkdir -p \"$REMOTE_DIR\" ~/Library/LaunchAgents"
-rsync -avz --exclude='.version' --exclude='__pycache__/' "$LOCAL_DIR/receiver/" "$REMOTE_HOST:$REMOTE_DIR/"
+RESOLVED_DIR="$(ssh -o BatchMode=yes "$REMOTE_HOST" "d=\"$REMOTE_DIR\"; d=\"\${d/#\\~/\$HOME}\"; mkdir -p \"\$d\" ~/Library/LaunchAgents && cd \"\$d\" && pwd")"
+rsync -avzs --exclude='.version' --exclude='__pycache__/' "$LOCAL_DIR/receiver/" "$REMOTE_HOST:$RESOLVED_DIR/"
 
 HEAD_SHA="$(git -C "$LOCAL_DIR" rev-parse HEAD 2>/dev/null || true)"
 if [ -n "$HEAD_SHA" ]; then
   SHORT_SHA="${HEAD_SHA:0:7}"
   NOW_TS="$(date +%s)"
-  ssh -o BatchMode=yes "$REMOTE_HOST" "printf '{\"sha\": \"%s\", \"shortSha\": \"%s\", \"message\": \"dev-deploy\", \"updatedAt\": %s}' '$HEAD_SHA' '$SHORT_SHA' '$NOW_TS' > \"$REMOTE_DIR/.version\""
+  ssh -o BatchMode=yes "$REMOTE_HOST" "printf '{\"sha\": \"%s\", \"shortSha\": \"%s\", \"message\": \"dev-deploy\", \"updatedAt\": %s}' '$HEAD_SHA' '$SHORT_SHA' '$NOW_TS' > \"$RESOLVED_DIR/.version\""
 fi
 
 echo "Reloading LaunchAgents on $REMOTE_HOST..."
